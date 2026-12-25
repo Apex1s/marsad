@@ -172,9 +172,13 @@ test('search finds stories by subject, by country, and says nothing when there i
 });
 test('sentences from a model need support in the source', () => {
   const src = 'Powerful earthquake strikes northern Japan, tsunami warning issued | A magnitude 7.2 quake hit off Hokkaido on Thursday';
-  assert.ok(supported('A magnitude 7.2 earthquake off northern Japan led to a tsunami warning.', src));
-  assert.ok(!supported('A magnitude 8.1 earthquake off northern Japan led to a tsunami warning.', src));
+  assert.ok(supported('A magnitude 7.2 earthquake struck off northern Japan and a tsunami warning was issued.', src));
+  assert.ok(!supported('A magnitude 8.1 earthquake struck off northern Japan and a tsunami warning was issued.', src));
   assert.ok(!supported('An earthquake off northern Japan killed people in Osaka, a tsunami warning said.', src));
   assert.ok(!supported('The government of the country will meet to discuss the budget.', src));
+  const bill = 'Trump to sign bill restricting China’s access to AI chips as Beijing threatens retaliation';
+  assert.ok(!supported("Trump signed a bill restricting China's access to AI chips.", bill));
+  assert.ok(supported("Trump is to sign a bill restricting China's access to AI chips.", bill));
+  assert.ok(!supported('Copper prices slide, creating a $332 billion mining investment gap.', 'Copper faces a $332 billion mining investment gap even as prices slide'));
   assert.ok(copies('one two three four five six seven eight nine ten eleven twelve thirteen', 'zero one two three four five six seven eight nine ten eleven twelve thirteen'));
 });
