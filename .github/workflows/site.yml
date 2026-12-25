@@ -1,110 +1,24 @@
 name: Site
-# Twice a day: satellites and their pictures, on top of everything else. Fresh.yml refreshes the rest every half hour.
-# The news goes online first. The sentences written by the open models follow a few minutes later.
 on:
-  schedule:
-    - cron: "23 4 * * *"
-    - cron: "23 16 * * *"
-  workflow_dispatch:
   push:
-    branches: [main]
-  workflow_call:
-    inputs:
-      mode:
-        type: string
-        default: full
-concurrency:
-  group: site
-  cancel-in-progress: false
+    branches: [live-check]
 permissions:
-  contents: read
+  contents: write
 jobs:
-  site:
+  film:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    permissions:
-      contents: write   # keeps the data on the data branch
-      actions: write    # keeps the schedules switched on
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: https://apex1s.github.io/marsad/
+    timeout-minutes: 30
     env:
-      MODE: ${{ inputs.mode || 'full' }}
       GH_TOKEN: ${{ github.token }}
+      STILLS: '0'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/*.test.mjs
-      - id: repo
-        name: Is the repository public?
-        run: echo "public=$(gh api "repos/${{ github.repository }}" -q '.private | not')" >> "$GITHUB_OUTPUT"
-      - name: Get the data so far
+      - run: sudo apt-get install -y ffmpeg > /dev/null; npm i --no-save playwright && npx playwright install --with-deps chromium > /dev/null
+      - run: node scripts/film.mjs
+      - if: always()
         run: |
-          if git ls-remote --exit-code --heads origin data > /dev/null; then
-            git fetch -q --depth=1 origin data
-            for f in state news world countries brief watch pulse trade; do git show "FETCH_HEAD:$f.json" > "data/$f.json" 2>/dev/null || rm -f "data/$f.json"; done
-          fi
-          mkdir -p data/pics
-          if git ls-remote --exit-code --heads origin pics > /dev/null; then git fetch -q --depth=1 origin pics && git archive FETCH_HEAD | tar x -C data/pics; fi
-      - name: Collect
-        env:
-          STAGE: collect
-          TEXTS: ${{ runner.temp }}/texts.json
-        run: node scripts/daily.mjs
-      - name: Keep the data
-        run: |
-          cat > "$RUNNER_TEMP/keep.sh" <<'X'
-          # keep.sh <branch> <folder>: replaces the branch by the files of a folder
-          cd "$2" && rm -rf .git && git init -q -b "$1"
-          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -q -m "Data of $(date -u +%FT%H:%M)"
-          git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$1"
-          rm -rf .git
-          X
-          mkdir "$RUNNER_TEMP/data" && cp data/*.json "$RUNNER_TEMP/data/" && rm "$RUNNER_TEMP/data/trackers.json"
-          bash "$RUNNER_TEMP/keep.sh" data "$RUNNER_TEMP/data"
-          if [ "$MODE" != quick ] && [ -n "$(ls data/pics)" ]; then bash "$RUNNER_TEMP/keep.sh" pics "$PWD/data/pics"; fi
-          node scripts/site.mjs
-      - uses: actions/upload-pages-artifact@v3
-        if: steps.repo.outputs.public == 'true'
-        with:
-          name: first
-          path: _site
-      - uses: actions/deploy-pages@v4
-        if: steps.repo.outputs.public == 'true'
-        with:
-          artifact_name: first
-      - name: Keep the schedules on
-        # Runs are free for public repositories only, so the frequent ones stay off while this one is private.
-        run: |
-          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/site.yml/enable"
-          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/fresh.yml/${{ steps.repo.outputs.public == 'true' && 'enable' || 'disable' }}" || true
-      - name: Keep the open models between runs
-        uses: actions/cache@v4
-        with:
-          path: ~/llm
-          key: models-nemotron3nano4b-qwen35-4b
-      - name: Write with NVIDIA Nemotron, check and translate with Qwen
-        id: write
-        continue-on-error: true
-        env:
-          STAGE: write
-          TEXTS: ${{ runner.temp }}/texts.json
-        run: |
-          node scripts/daily.mjs
-          cp data/news.json data/brief.json "$RUNNER_TEMP/data/"
-          bash "$RUNNER_TEMP/keep.sh" data "$RUNNER_TEMP/data"
-          node scripts/site.mjs
-      - uses: actions/upload-pages-artifact@v3
-        if: steps.repo.outputs.public == 'true' && steps.write.outcome == 'success'
-        with:
-          name: second
-          path: _site
-      - uses: actions/deploy-pages@v4
-        if: steps.repo.outputs.public == 'true' && steps.write.outcome == 'success'
-        with:
-          artifact_name: second
+          cd shots && git init -q -b live-shots && git config user.name Anas && git config user.email 152449352+Apex1s@users.noreply.github.com
+          git add -A && git commit -q -m shots && git push -q -f "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" live-shots
