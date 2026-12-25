@@ -586,6 +586,7 @@ document.addEventListener('click', (e) => {
   else if (d.back) { const f = $('#plan'); f.before.value = addDays(f.after.value || today(), -d.back); }
   else if (d.hint) { $('#q').value = d.hint; hideHints(); $('#q').value = ''; chat.say(d.hint); }
   else if (d.viewWorld) { S.worldView = d.viewWorld; store.set('worldView', S.worldView); if (S.tab !== 'world') go('world'); else { $('#body').scrollTop = 0; render(); } }
+  else if (d.lawOn != null) { S.law = { tag: 'all', by: 'all', q: '', on: d.lawOn }; S.worldView = 'law'; S.moreLaw = 25; if (innerWidth <= 860) closeSheet(); if (S.tab !== 'world') go('world'); else { $('#body').scrollTop = 0; render(); } }
   else if (d.themeLaw) { S.law.tag = d.themeLaw; S.moreLaw = 25; render(); }
   else if (d.ahead) { S.aheadKind = d.ahead; S.moreAhead = 40; render(); }
   else if (d.diary) { S.diaryCat = d.diary; render(); }
@@ -730,7 +731,7 @@ const KEY = { watch: 'watchData' };
 function take(name, x) {
   if (!x) return false;
   const k = KEY[name] ?? name, was = S[k];
-  if (was && !(name === 'news' && S.partial) && FILES[name](x) <= FILES[name](was) && was !== x && Object.keys(was).length > 2) return false;
+  if (was && !was.partial && FILES[name](x) <= FILES[name](was) && was !== x && Object.keys(was).length > 2) return false;
   S[k] = x; if (name === 'news') S.partial = !!x.partial;
   return true;
 }
@@ -764,7 +765,7 @@ document.addEventListener('visibilitychange', refresh);
 // ---------- Start ----------
 chat.connect(ctx); sv.connect(ctx); wd.connect(ctx);
 // The page itself carries the top of the news, so there is something to read before anything else loads.
-try { const b = JSON.parse($('#boot')?.textContent || 'null'); if (b) { take('news', { ...b.news, partial: true }); take('brief', b.brief); take('watch', b.watch); } } catch { /* the files follow */ }
+try { const b = JSON.parse($('#boot')?.textContent || 'null'); if (b) { take('news', { ...b.news, partial: true }); take('brief', b.brief); if (b.watch) take('watch', { ...b.watch, partial: true }); } } catch { /* the files follow */ }
 render(); clock();
 S.lastVisit = store.get('visit', null); store.set('visit', today());
 const leaving = () => { if (document.hidden) store.set('seenAt', Date.now()); };

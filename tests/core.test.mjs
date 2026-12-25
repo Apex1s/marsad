@@ -227,7 +227,7 @@ test('election dates are read with their country', () => {
 });
 const book = codeBook({ list: { MAR: { name: 'Morocco', iso2: 'MA' }, USA: { name: 'United States', iso2: 'US' }, GNB: { name: 'Guinea-Bissau', iso2: 'GW' } } });
 test('policy rates report the last change', () => {
-  assert.equal(book.name('Guinea-Bissau'), 'GNB'); assert.equal(book.name('French Guiana'), null); assert.equal(book.name('The Bahamas'), null);
+  assert.equal(book.name('Guinea-Bissau'), 'GNB'); assert.equal(book.name('French Guiana'), null); assert.equal(book.name('The Bahamas'), 'BHS');
   const d = (i) => new Date(NOW - i * 864e5).toISOString().slice(0, 10);
   const l = readRates(`FREQ,"Frequency",REF_AREA,"Title, long",${d(4)},${d(3)},${d(2)},${d(1)}\nD,Daily,MA,"a, b",2.5,2.5,2.25,2.25\nM,Monthly,MA,x,1,1,1,1\nD,Daily,US,x,4,4,4,`, book);
   assert.deepEqual(l.map((r) => [r.code, r.rate, r.was, r.since]), [['MAR', 2.25, 2.5, d(2)], ['USA', 4, null, d(4)]]);

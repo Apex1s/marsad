@@ -20,6 +20,7 @@ function signLine(s) {
   if (s.stories?.length) return `<button class="sign" data-stories="${esc(s.stories.join(' '))}">${text}</button>`;
   if (s.place) return `<button class="sign" data-place="${esc(s.place)}">${text}</button>`;
   if (s.market) return `<button class="sign" data-market="${esc(s.market)}">${text}</button>`;
+  if (s.law) return `<button class="sign" data-law-on="${s.law}">${text}</button>`;
   return s.url ? `<a class="sign" href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : `<p class="sign">${text}</p>`;
 }
 const dots = (n) => `<span class="count" aria-label="${n} signs">${n}<span aria-hidden="true">${'●'.repeat(Math.min(n, 7))}</span></span>`;
@@ -58,10 +59,11 @@ export const ruleRow = (r) => link(r.url, esc(r.title), `${esc(r.by === 'UNO' ? 
 function lawView() {
   const all = W().rules ?? [], f = (c.S.law ??= { tag: 'all', by: 'all', q: '' });
   if (!all.length) return '<p class="empty">The list of new laws could not be loaded. Reload the page in a minute.</p>';
-  const q = fold(f.q.trim()), base = all.filter((r) => (f.by === 'all' || r.by === f.by) && (!q || fold(`${r.title} ${r.about} ${r.kind}`).includes(q)));
+  const q = fold(f.q.trim()), base = all.filter((r) => (!f.on || r.where.includes(f.on)) && (f.by === 'all' || r.by === f.by) && (!q || fold(`${r.title} ${r.about} ${r.kind}`).includes(q)));
   const list = base.filter((r) => f.tag === 'all' || r.tags.includes(f.tag)), n = c.S.moreLaw ?? 25;
   return `<label class="sr" for="findLaw">Search new laws</label><input id="findLaw" class="search" type="search" placeholder="Search ${all.length} laws and rules" value="${esc(f.q)}">
     <div class="chips scroll">${Object.entries(THEME).filter(([k]) => k === 'all' || k === f.tag || base.some((r) => r.tags.includes(k))).map(([k, l]) => `<button data-theme-law="${k}" aria-pressed="${f.tag === k}">${l}</button>`).join('')}</div>
+    ${f.on ? `<div class="chips"><button data-law-on="" aria-pressed="true">Names ${esc(nation(f.on))} ✕</button></div>` : ''}
     <div class="picks"><label class="sr" for="lawBy">Made by</label><select id="lawBy">${Object.entries(WHO).map(([k, l]) => `<option value="${k}" ${f.by === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
     ${list.slice(0, n).map(ruleRow).join('') || '<p class="empty">Nothing matches in the last 45 days.</p>'}
     ${list.length > n ? '<button class="btn" data-do="moreLaw" style="margin-top:12px">Show more</button>' : ''}

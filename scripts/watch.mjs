@@ -14,7 +14,7 @@ const need = (list, what) => { if (!list.length) throw new Error(`no ${what}`); 
 
 // ---------- Names and codes ----------
 const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^the /, '').replace(/[^a-z]+/g, ' ').trim();
-const ALIAS = { 'burma myanmar': 'MMR', burma: 'MMR', 'democratic republic of the congo': 'COD', 'republic of the congo': 'COG', 'israel the west bank and gaza': 'ISR', 'israel west bank and gaza': 'ISR', 'mainland china': 'CHN', 'cote d ivoire': 'CIV', 'cote d ivoire ivory coast': 'CIV', 'north korea democratic people s republic of korea': 'PRK', turkiye: 'TUR', 'kyrgyz republic': 'KGZ', 'south sudan': 'SSD', 'united kingdom': 'GBR', macau: 'MAC', 'hong kong': 'HKG', bosnia: 'BIH', 'bosnia and herzegovina': 'BIH' };
+const ALIAS = { 'burma myanmar': 'MMR', burma: 'MMR', 'democratic republic of the congo': 'COD', 'republic of the congo': 'COG', 'israel the west bank and gaza': 'ISR', 'israel west bank and gaza': 'ISR', 'mainland china': 'CHN', 'cote d ivoire': 'CIV', 'cote d ivoire ivory coast': 'CIV', 'north korea democratic people s republic of korea': 'PRK', turkiye: 'TUR', 'kyrgyz republic': 'KGZ', 'south sudan': 'SSD', 'united kingdom': 'GBR', macau: 'MAC', 'hong kong': 'HKG', bosnia: 'BIH', czechia: 'CZE', georgia: 'GEO', bahamas: 'BHS', gaza: 'PSE', 'west bank': 'PSE', 'republic of congo': 'COG', 'saint lucia': 'LCA', 'saint vincent and the grenadines': 'VCT', 'saint kitts and nevis': 'KNA', 'federated states of micronesia': 'FSM', curacao: 'CUW', 'sint maarten': 'SXM', 'bosnia and herzegovina': 'BIH' };
 export function codeBook(countries) {
   const byName = { ...ALIAS }, by2 = { TW: 'TWN' };
   for (const [code, names] of Object.entries(COUNTRY)) byName[plain(names[0])] ??= code;
@@ -28,7 +28,8 @@ export async function advice(old = {}, book) {
   const next = {}, lost = [];
   for (const a of us) {
     const m = /^(.+?)\s*-\s*Level (\d)/.exec(a.Title); if (!m) continue;
-    const code = book.name(m[1]); if (!code) { lost.push(m[1]); continue; }
+    const code = book.name(m[1].replace(/ Travel Advisory$/i, '')); if (!code) { lost.push(m[1]); continue; }
+    if (next[code]?.us > +m[2]) continue;
     next[code] = { us: +m[2], usDate: a.Updated?.slice(0, 10), url: a.Link };
   }
   for (const a of Object.values(ca.data)) {
@@ -69,13 +70,14 @@ export async function outbreaks() {
 }
 
 // ---------- What crowds expect ----------
+const RELEVANT = /\b(war|strikes?|invade|invasion|ceasefire|nuclear|missile|troops|nato|sanctions?|election|president|prime minister|coup|regime|parliament|recession|inflation|interest rates?|oil|tariffs?|trade|gdp|unemployment|treaty|european union|china|russia|ukraine|iran|israel|taiwan|north korea|venezuela|cuba|pandemic|supreme court)\b/i;
 export async function crowd(old = []) {
   const all = [];
-  for (const topic of ['geopolitics', 'economics-default']) all.push(...await json(`https://api.manifold.markets/v0/search-markets?term=&topicSlug=${topic}&sort=24-hour-vol&filter=open&contractType=BINARY&limit=100`));
+  for (const topic of ['geopolitics', 'economics-default', 'world-default', 'politics-default']) all.push(...await json(`https://api.manifold.markets/v0/search-markets?term=&topicSlug=${topic}&sort=24-hour-vol&filter=open&contractType=BINARY&limit=100`).catch((e) => { console.log(`forecasts ${topic}: ${e.message}`); return []; }));
   const seen = new Set(), now = Date.now(), day = isoDay(now);
-  const list = all.filter((m) => m.uniqueBettorCount >= 40 && m.closeTime > now + 5 * DAY && m.closeTime < now + 1100 * DAY && /\?\s*$/.test(m.question) && m.question.length < 150 && !/polymarket|\bbet\b|manifold/i.test(m.question))
-    .filter((m) => { const k = plain(m.question); return !seen.has(k) && seen.add(k); }).sort((a, b) => b.uniqueBettorCount - a.uniqueBettorCount).slice(0, 16)
-    .map((m) => { const past = (old.find((o) => o.id === m.id)?.past ?? []).filter(([d]) => d !== day); return { id: m.id, q: m.question.trim(), p: Math.round(m.probability * 100), n: m.uniqueBettorCount, ends: isoDay(m.closeTime), url: m.url, past: [...past, [day, Math.round(m.probability * 100)]].slice(-15) }; });
+  const list = all.filter((m) => m.uniqueBettorCount >= 40 && m.closeTime > now + 5 * DAY && m.closeTime < now + 1100 * DAY && /\?\s*$/.test(m.question) && m.question.length < 150 && !/polymarket|\bbet\b|manifold|S&P|bitcoin|tesla|trump say/i.test(m.question) && RELEVANT.test(m.question) && m.probability > 0.02 && m.probability < 0.98)
+    .filter((m) => { const k = plain(m.question.replace(/^\s*\[[^\]]*\]/, '')); return !seen.has(k) && seen.add(k); }).sort((a, b) => b.uniqueBettorCount - a.uniqueBettorCount).slice(0, 16)
+    .map((m) => { const past = (old.find((o) => o.id === m.id)?.past ?? []).filter(([d]) => d !== day); return { id: m.id, q: m.question.replace(/^\s*\[[^\]]*\]\s*/, '').trim(), p: Math.round(m.probability * 100), n: m.uniqueBettorCount, ends: isoDay(m.closeTime), url: m.url, past: [...past, [day, Math.round(m.probability * 100)]].slice(-15) }; });
   return need(list, 'forecasts');
 }
 
@@ -291,7 +293,8 @@ export async function risk() {
 export function readTrade(pairs, sells, buys) {
   const iso = (id) => String(id).slice(2).toUpperCase(), out = {}, box = (c) => (out[c] ??= { x: 0, m: 0, to: {}, from: {} });
   for (const r of pairs) { const a = iso(r['Exporter Country ID']), b = iso(r['Importer Country ID']), v = r['Trade Value']; if (!COUNTRY_CODE.test(a) || !COUNTRY_CODE.test(b) || !(v > 0)) continue; box(a).x += v; box(b).m += v; out[a].to[b] = (out[a].to[b] ?? 0) + v; out[b].from[a] = (out[b].from[a] ?? 0) + v; }
-  const goods = (rows, side) => { const by = {}; for (const r of rows) (by[iso(r[`${side} Country ID`])] ??= []).push([r.HS4, r['Trade Value']]); return by; };
+  const label = (s) => { const t = s.replace(/\s*\([^)]*\)/g, '').replace(/; parts and accessories/i, ' parts').replace(/;.*$/, '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const goods = (rows, side) => { const by = {}; for (const r of rows) (by[iso(r[`${side} Country ID`])] ??= []).push([label(r.HS4), r['Trade Value']]); return by; };
   const S = goods(sells, 'Exporter'), B = goods(buys, 'Importer');
   const share = (o, total, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => [k, +((v / total) * 100).toFixed(1)]);
   const list = {};

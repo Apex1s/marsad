@@ -22,9 +22,9 @@ self.addEventListener('fetch', (e) => {
   // The page carries the latest headlines, so the network gets a short head start before the kept copy is used.
   if (req.mode === 'navigate') return e.respondWith((async () => {
     const fresh = network(APP, e).then(async (r) => { const newer = r.ok && !(await r.clone().text()).includes(VERSION); return [r, newer]; }), kept = await caches.match(req, { ignoreSearch: true });
-    const old = [kept, false];
+    const old = [kept, false], age = kept ? Date.now() - new Date(kept.headers.get('date') ?? 0) : 0;
     if (kept) e.waitUntil(fresh.catch(() => {}));
-    const [page, newer] = kept ? await Promise.race([fresh.catch(() => old), new Promise((ok) => setTimeout(() => ok(old), 350))]) : await fresh;
+    const [page, newer] = kept ? await Promise.race([fresh.catch(() => old), new Promise((ok) => setTimeout(() => ok(old), age < 3 * 36e5 ? 0 : 350))]) : await fresh;
     behind = newer;
     return page;
   })());

@@ -157,7 +157,7 @@ await save('pulse.json', past);
 
 // 5. Signs that several independent sources show at once.
 if (news) {
-  const places = (state.events ?? []).filter((e) => Date.now() - new Date(e.date) < 14 * 864e5).map((e) => { const p = trackers.find((t) => t.id === e.id); return p && { id: p.id, name: p.name, country: p.country, text: `${METHODS[p.method].label.toLowerCase()} ${format(p.method, e.value)}, usually ${format(p.method, e.typical)}` }; }).filter(Boolean);
+  const places = (state.events ?? []).filter((e) => Date.now() - new Date(e.date) < 14 * 864e5).map((e) => { const p = trackers.find((t) => t.id === e.id); return p && { id: p.id, name: p.name, country: p.country, cat: p.cat, method: p.method, text: `${METHODS[p.method].label.toLowerCase()} ${format(p.method, e.value)}, usually ${format(p.method, e.typical)}` }; }).filter(Boolean);
   const all = { ...seen, stories: news.stories, newsDays, hazards: data.hazards, transits: data.transits, markets: data.markets, money, places };
   seen.signs = { countries: countrySigns(all).slice(0, 40), lanes: laneSigns(all) };
   console.log(`signs: ${seen.signs.countries.length} countries, ${seen.signs.lanes.length} passages`);
