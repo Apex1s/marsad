@@ -1,0 +1,2 @@
+{ "name": "Marsad", "short_name": "Marsad", "description": "World news, markets, disasters and satellite images on one map", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1b1f29", "theme_color": "#0b0a24",
+  "icons": [{ "src": "web/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "web/icon-512.png", "sizes": "512x512", "type": "image/png" }, { "src": "web/icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }] }

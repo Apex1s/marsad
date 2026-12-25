@@ -8,6 +8,9 @@ import { describeOptical, compareOptical, coverOnBoth, findVessels } from '../co
 import { judge, METHODS } from '../core/measure.js';
 import { readQuestion } from '../core/ask.js';
 import { readFeed } from '../scripts/rss.mjs';
+import { groupStories, searchStories } from '../core/stories.js';
+import { findCountries } from '../core/names.js';
+import { supported, copies } from '../core/check.js';
 import { numbersAgree, writeAnswer } from '../core/report.js';
 
 const places = JSON.parse(fs.readFileSync(new URL('../data/trackers.json', import.meta.url)));
@@ -135,5 +138,43 @@ test('answers state the measured values', () => {
 test('reads headlines and drops unsafe links', () => {
   const xml = `<rss><channel><title>Site</title><item><title><![CDATA[Ports &#8217;busy&#8217; & full]]></title><link>https://a.org/1</link><pubDate>Thu, 24 Dec 2026 10:00:00 +0000</pubDate></item>
     <item><title>Bad</title><link>javascript:alert(1)</link><pubDate>Thu, 24 Dec 2026 10:00:00 +0000</pubDate></item><item><title>No date</title><link>https://a.org/2</link></item></channel></rss>`;
-  assert.deepEqual(readFeed(xml), [{ title: 'Ports ’busy’ & full', url: 'https://a.org/1', date: '2026-12-24T10:00:00.000Z' }]);
+  assert.deepEqual(readFeed(xml), [{ title: 'Ports ’busy’ & full', url: 'https://a.org/1', date: '2026-12-24T10:00:00.000Z', text: '' }]);
+  const atom = '<feed><entry><title type="html">A &amp;lt;b&amp;gt;bold&amp;lt;/b&amp;gt; move</title><link rel="alternate" href="https://b.org/x?a=1&amp;b=2"/><updated>2026-12-24T10:00:00Z</updated><summary>Text</summary></entry></feed>';
+  assert.deepEqual(readFeed(atom)[0], { title: 'A bold move', url: 'https://b.org/x?a=1&b=2', date: '2026-12-24T10:00:00.000Z', text: 'Text' });
+});
+
+const item = (title, site, from, h = 1, extra = {}) => ({ title, site, from, lang: 'en', topic: 'world', url: `https://x.org/${site}/${encodeURIComponent(title)}`, date: new Date(Date.now() - h * 36e5).toISOString(), ...extra });
+const pool = [
+  item('Powerful earthquake strikes northern Japan, tsunami warning issued', 'A', 'GBR', 5), item('Japan issues tsunami warning after powerful earthquake', 'B', 'QAT', 4), item('Tsunami warning in Japan after strong earthquake off northern coast', 'C', 'USA', 3),
+  item('Morocco raises phosphate exports to Brazil', 'D', 'MAR', 6), item('Ships avoid Red Sea after new Houthi attack', 'E', 'USA', 7), item('Houthi attack in Red Sea forces ships to divert', 'F', 'SGP', 6),
+  item('Central bank of Japan holds interest rates', 'G', 'JPN', 8), item('Séisme au Japon : alerte au tsunami', 'H', 'FRA', 3, { lang: 'fr' }), item('South Sudan peace talks resume in Nairobi', 'I', 'KEN', 9),
+];
+test('the same event from several outlets becomes one story', () => {
+  const s = groupStories(pool);
+  const quake = s.find((x) => /tsunami/i.test(x.title) && x.lang === 'en');
+  assert.equal(quake.by.length, 3); assert.equal(quake.nations, 3); assert.deepEqual(quake.where, ['JPN']);
+  assert.equal(s.find((x) => /Houthi/.test(x.title)).by.length, 2);
+  assert.equal(s.find((x) => /interest rates/.test(x.title)).by.length, 1);
+});
+test('countries are recognised in English and French without mix-ups', () => {
+  assert.deepEqual(findCountries('South Sudan peace talks'), ['SSD']);
+  assert.deepEqual(findCountries('Le Maroc et l’Algérie').sort(), ['DZA', 'MAR']);
+  assert.deepEqual(findCountries('Join us for lunch'), []);
+  assert.deepEqual(findCountries('US and UK sign deal').sort(), ['GBR', 'USA']);
+  assert.deepEqual(findCountries('Omani, Nigerian and Papua New Guinea teams').sort(), ['NGA', 'OMN', 'PNG']);
+});
+test('search finds stories by subject, by country, and says nothing when there is nothing', () => {
+  const s = groupStories(pool);
+  assert.match(searchStories(s, 'what is the latest on phosphate?')[0].title, /phosphate/);
+  assert.match(searchStories(s, 'quoi de neuf au Maroc')[0].title, /Morocco/);
+  assert.equal(searchStories(s, 'news about penguins').length, 0);
+  assert.ok(searchStories(s, 'Japan').every((x) => x.where.includes('JPN')));
+});
+test('sentences from a model need support in the source', () => {
+  const src = 'Powerful earthquake strikes northern Japan, tsunami warning issued | A magnitude 7.2 quake hit off Hokkaido on Thursday';
+  assert.ok(supported('A magnitude 7.2 earthquake off northern Japan led to a tsunami warning.', src));
+  assert.ok(!supported('A magnitude 8.1 earthquake off northern Japan led to a tsunami warning.', src));
+  assert.ok(!supported('An earthquake off northern Japan killed people in Osaka, a tsunami warning said.', src));
+  assert.ok(!supported('The government of the country will meet to discuss the budget.', src));
+  assert.ok(copies('one two three four five six seven eight nine ten eleven twelve thirteen', 'zero one two three four five six seven eight nine ten eleven twelve thirteen'));
 });

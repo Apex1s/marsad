@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Marsad: open satellite watch</title>
-<meta name="description" content="Ask about any place on Earth and compare free satellite images. Ports, mines, energy sites and shipping lanes, updated every day.">
+<title>Marsad: the world, from the news and from space</title>
+<meta name="description" content="World news from many countries, markets, disasters and satellite images on one map, with an open AI assistant. Free, no account.">
 <meta name="theme-color" content="#0b0a24">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="web/icon-192.png">
 <link rel="icon" href="web/icon.svg" type="image/svg+xml">
 <script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem("marsad.theme"))||"dark"}catch{document.documentElement.dataset.theme="dark"}</script>
 <link rel="stylesheet" href="web/vendor/maplibre-gl.css">
@@ -19,29 +21,32 @@
   <header>
     <a class="brand" href="./" aria-label="Marsad, home"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 1l4.4 6.6L28 5l-2.6 7.6L32 16l-6.6 3.4L28 27l-7.6-2.6L16 31l-4.4-6.6L4 27l2.6-7.6L0 16l6.6-3.4L4 5l7.6 2.6z" fill="currentColor"/><circle cx="16" cy="16" r="5.2" fill="#fff"/><circle cx="16" cy="16" r="2.3" fill="currentColor"/></svg><b>Marsad</b></a>
     <span id="asof"></span>
-    <button id="theme" class="round" aria-label="Switch light or dark" title="Light or dark (T)">◐</button>
+    <button id="theme" class="round" aria-label="Switch light or dark" title="Light or dark (T)"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 2.5a7.5 7.5 0 0 1 0 15z" fill="currentColor"/></svg></button>
     <button id="help" class="round" aria-label="Help and methods" title="Help (?)">?</button>
   </header>
   <nav role="tablist" aria-label="Sections">
     <button role="tab" data-tab="today">Today</button>
+    <button role="tab" data-tab="news">News</button>
     <button role="tab" data-tab="places">Places</button>
-    <button role="tab" data-tab="watch">Watching<i id="badge" hidden></i></button>
+    <button role="tab" data-tab="markets">Markets</button>
     <button role="tab" data-tab="live">Live</button>
-    <button role="tab" data-tab="questions">Questions</button>
+    <button role="tab" data-tab="mine">Mine<i id="badge" hidden></i></button>
   </nav>
+  <button id="fresh" data-do="fresh" hidden></button>
   <div id="body" role="tabpanel" tabindex="-1"></div>
 </aside>
 
 <form id="ask" autocomplete="off">
-  <label class="sr" for="q">Ask about a place</label>
-  <input id="q" name="q" maxlength="300" role="combobox" aria-expanded="false" aria-controls="hints" aria-autocomplete="list" placeholder="Ask about a place: has Jorf Lasfar changed since October?">
-  <button aria-label="Make a plan">Ask</button>
+  <label class="sr" for="q">Ask a question</label>
+  <input id="q" name="q" maxlength="300" role="combobox" aria-expanded="false" aria-controls="hints" aria-autocomplete="list" placeholder="Ask anything: news, prices, weather, a place">
+  <button aria-label="Ask">Ask</button>
   <div id="hints" role="listbox" aria-label="Suggestions" hidden></div>
 </form>
 
 <div id="controls">
   <button id="layersBtn" aria-expanded="false" aria-controls="layers">Layers</button>
   <button id="ground" title="Switch globe and flat map (G)">Flat</button>
+  <button id="here" title="What is here? Pick a spot (W)">Here</button>
   <button id="world" title="Whole Earth (0)">World</button>
   <button id="zin" aria-label="Zoom in">+</button>
   <button id="zout" aria-label="Zoom out">−</button>

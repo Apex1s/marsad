@@ -1,10 +1,13 @@
-// Daily job: refreshes every reading and feed. Usage: node scripts/daily.mjs [output folder]
+// Refreshes the data. Usage: node scripts/daily.mjs [output folder]
+// MODE=quick skips the satellite readings. BRIEF=1 also writes the briefing with the model served at LLM_URL.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { updateHistory, judge, METHODS } from '../core/measure.js';
-import { get } from '../core/imagery.js';
 import { isoDay } from '../core/geo.js';
-import { readFeed } from './rss.mjs';
+import { readNews } from './news.mjs';
+import { brief } from './brief.mjs';
+import { publish } from './publish.mjs';
+import * as world from './world.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.resolve(process.argv[2] ?? path.join(root, 'data'));
@@ -18,7 +21,6 @@ const save = async (name, data) => {
   await fs.writeFile(`${f}.tmp`, JSON.stringify(data));
   await fs.rename(`${f}.tmp`, f);
 };
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Raise this when the measuring rules change, so old and new readings are never mixed.
 const RULES = 4;
@@ -64,75 +66,49 @@ function events(trackers, state, old) {
   return list.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 80);
 }
 
-// Headlines come from the feeds publishers offer for this purpose: title, link and date only.
-const FEEDS = {
-  shipping: ['https://gcaptain.com/feed/', 'https://splash247.com/feed/'],
-  ports: ['https://www.porttechnology.org/feed/', 'https://container-news.com/feed/'],
-  fertilizer: ['https://www.worldfertilizer.com/rss/worldfertilizer.xml', 'https://www.fertilizerdaily.com/feed/'],
-  metals: ['https://www.mining.com/feed/', 'https://www.northernminer.com/feed/'],
-  energy: ['https://oilprice.com/rss/main', 'https://www.offshore-energy.biz/feed/'],
-  battery: ['https://www.mining.com/commodity/lithium/feed/', 'https://www.electrive.com/feed/'],
-  datacentres: ['https://www.datacenterdynamics.com/en/rss/', 'https://www.datacenterknowledge.com/rss.xml'],
-};
-async function news(old = []) {
-  const items = [];
-  await Promise.all(Object.entries(FEEDS).flatMap(([cat, urls]) => urls.map(async (url) => {
-    const site = new URL(url).host.replace(/^www\./, '');
-    try {
-      const r = await get(url, { timeout: 30000, headers: { 'user-agent': 'Marsad (https://github.com/Apex1s/marsad)' } }, 2);
-      const found = readFeed(await r.text()).filter((n) => Date.now() - new Date(n.date) < 10 * 864e5).slice(0, 15);
-      items.push(...found.map((n) => ({ cat, site, ...n })));
-      console.log(`news ${site}: ${found.length}`);
-    } catch (e) {
-      console.log(`news ${site}: ${e.message}`);
-      items.push(...old.filter((n) => n.cat === cat && n.site === site));
-    }
-  })));
-  const seen = new Set();
-  return items.filter((n) => !seen.has(n.url) && seen.add(n.url)).sort((a, b) => (a.date < b.date ? 1 : -1));
-}
-async function transits() {
-  const from = isoDay(Date.now() - 100 * 864e5);
-  const rows = [];
-  for (let offset = 0; offset < 6000; ) {
-    const u = new URL('https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Chokepoints_Data/FeatureServer/0/query');
-    u.search = new URLSearchParams({ where: `date>=date '${from}'`, outFields: 'date,portname,n_total,n_tanker', orderByFields: 'date,portid', resultOffset: offset, resultRecordCount: 1000, f: 'json' });
-    const d = await (await get(u)).json();
-    if (!d.features) throw new Error(d.error?.message ?? 'no transit data');
-    rows.push(...d.features.map((f) => f.attributes));
-    offset += d.features.length;
-    if (!d.features.length || !d.exceededTransferLimit) break;
-  }
-  const by = {};
-  for (const r of rows) (by[r.portname] ??= []).push([typeof r.date === 'number' ? isoDay(r.date) : r.date, r.n_total, r.n_tanker]);
-  return by;
-}
-async function orbits() {
-  const all = [];
-  for (const name of ['SENTINEL-1', 'SENTINEL-2', 'LANDSAT']) {
-    const lines = (await (await get(`https://celestrak.org/NORAD/elements/gp.php?NAME=${name}&FORMAT=tle`)).text()).split(/\r?\n/).map((l) => l.trimEnd());
-    for (let i = 0; i + 2 < lines.length; i += 3) {
-      const title = lines[i].trim();
-      if (!/^(SENTINEL-1[ACD]|SENTINEL-2[A-D]|LANDSAT [89])$/.test(title) || !lines[i + 1].startsWith('1 ')) continue;
-      all.push({ name: title[0] + title.slice(1, -1).toLowerCase() + title.at(-1), l1: lines[i + 1], l2: lines[i + 2] });
-    }
-    await wait(1500);
-  }
-  if (!all.length) throw new Error('no orbits');
-  return all;
-}
-
 await fs.mkdir(out, { recursive: true });
 const trackers = JSON.parse(await fs.readFile(path.join(root, 'data/trackers.json'), 'utf8'));
-const old = await readJson(path.join(out, 'state.json'), {});
-const feeds = await readJson(path.join(out, 'feeds.json'), {});
-const state = await readings(trackers, old);
-await save('state.json', { asof: new Date().toISOString(), trackers: state, events: events(trackers, state, old) });
-const guard = async (name, job) => {
-  try { feeds[name] = await job(); feeds.asof = { ...feeds.asof, [name]: new Date().toISOString() }; } catch (e) { console.log(`${name}: kept old copy, ${e.message}`); }
+const quick = process.env.MODE === 'quick';
+const now = () => new Date().toISOString();
+
+// 1. Satellite readings: only on the full run.
+let state = await readJson(path.join(out, 'state.json'), {});
+if (!quick || !state.trackers) {
+  const fresh = await readings(trackers, state);
+  state = { asof: now(), trackers: fresh, events: events(trackers, fresh, state) };
+  await save('state.json', state);
+}
+
+// 2. News: every run.
+const oldNews = await readJson(path.join(out, 'news.json'), null);
+let news = oldNews, texts = new Map();
+try { ({ file: news, texts } = await readNews(oldNews, trackers)); await save('news.json', news); } catch (e) { console.log(`news: kept old copy, ${e.message}`); }
+
+// 3. Everything else. A source that fails keeps its last good values and their date.
+const data = await readJson(path.join(out, 'world.json'), {});
+const age = (name) => (Date.now() - new Date(data.asof?.[name] ?? 0)) / 36e5;
+const guard = async (name, hours, job) => {
+  if (age(name) < hours) return;
+  try { data[name] = await job(data[name]); data.asof = { ...data.asof, [name]: now() }; console.log(`${name}: ok`); } catch (e) { console.log(`${name}: kept old copy, ${e.message}`); }
 };
-await guard('transits', transits);
-await guard('orbits', orbits);
-await guard('news', () => news(feeds.news));
-await save('feeds.json', feeds);
+await guard('hazards', 0, world.hazards);
+await guard('launches', 2.5, world.launches);
+await guard('fx', 5, world.currencies);
+await guard('markets', 5, world.markets);
+await guard('fertilizer', 5, world.fertilizer);
+await guard('transits', 11, world.transits);
+await guard('orbits', 11, world.orbits);
+await save('world.json', data);
+
+const countryFile = path.join(out, 'countries.json');
+const known = await readJson(countryFile, null);
+if (!known || (Date.now() - new Date(known.asof)) / 864e5 > 6) {
+  try { await save('countries.json', { asof: now(), facts: world.FACTS.map(([key, , label, unit]) => ({ key, label, unit })), list: await world.countries() }); console.log('countries: ok'); } catch (e) { console.log(`countries: kept old copy, ${e.message}`); }
+}
+
+// 4. The written briefing: only when the job has started the model.
+if (process.env.BRIEF === '1' && news && texts.size) {
+  try { await save('brief.json', await brief({ news, texts, state, places: trackers })); console.log('brief: ok'); } catch (e) { console.log(`brief: kept old copy, ${e.message}`); }
+}
+await publish({ out, trackers, state, data });
 console.log('Done');

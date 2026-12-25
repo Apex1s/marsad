@@ -1,7 +1,7 @@
 # Marsad
 
-**Ask about any place on Earth and compare free satellite images of it.**
-Marsad (Arabic for *observatory*) watches 74 ports, mines, energy sites and shipping lanes, and updates every day. No account, no API key, no subscription.
+**The world on one map: the news from 68 outlets, and what satellites actually see.**
+Marsad (Arabic for *observatory*) groups headlines by story, follows markets and disasters, and watches 74 ports, mines, energy sites and shipping lanes from space. Everything is free and updates by itself. No account, no API key, no subscription.
 
 **[Open the live site](https://apex1s.github.io/marsad/)**, or run it on your own computer.
 
@@ -21,10 +21,16 @@ On Windows, double-click `Start Marsad.cmd`. It opens `http://localhost:8765` an
 
 ## What it does
 
-- **Ask.** Write a question in English or French: *has Jorf Lasfar changed since October?* Marsad finds the place and proposes a plan. You check the dates, the area and the measure, then run it. You get before and after images, a measured answer, a confidence level and a report to save.
-- **Today.** Opens on the places whose reading is far from their own recent past, what you watch, and headlines by sector.
+- **Assistant.** Ask in English or French: news, prices, weather, currencies, countries, disasters, rocket launches. Facts come first, with links. An open model running in your browser can then put them into sentences.
+- **Today.** The most covered story, a written briefing, the topics you follow and the places that look unusual from space.
+- **News.** Headlines about the same event become one story, ranked by how many outlets and countries carry it. See how each outlet puts it, filter by topic, country or language, or read the news map.
+- **Compare.** *Has Jorf Lasfar changed since October?* Check the dates and the area, then get before and after images, a measured answer, a confidence level and a report to save.
 - **Places.** Each has a daily refreshed reading, its history, a before/after slider and its images played in sequence. You can add your own.
-- **Live.** Imaging satellites, ships a day through 20 straits, earthquakes, storms and fires, day and night.
+- **Markets.** Oil, gas, metals, food, fertilizer, currencies with a converter, crypto.
+- **Live.** Disaster alerts, satellites and the Space Station, ships a day through 20 straits, earthquakes, rocket launches, space weather.
+- **What is here.** Right-click any spot: weather, sea, air, known places, risks nearby, and its satellite images.
+- **Countries.** Ten key figures, world rank, side-by-side comparison, and the country in the news.
+- **Take it with you.** An alert feed for news readers, a launch calendar, open data files, and an installable phone app.
 
 ## What it measures
 
@@ -36,25 +42,33 @@ On Windows, double-click `Start Marsad.cmd`. It opens `http://localhost:8765` an
 | Hot spots | Sentinel-2 | Short-wave infrared, as for gas flares | Only flames burning at that moment |
 | Vegetation, bare ground | Sentinel-2 | Vegetation index | Follows the seasons |
 
-A cloudy or half-covered image gives no reading rather than a guess. The question box uses fixed rules, not a language model. On the local version, an optional button rewrites the answer with [Ollama](https://ollama.com) if you have it, and refuses text containing numbers that were not measured.
+A cloudy or half-covered image gives no reading rather than a guess. ## The open models
+
+| Where | Model | Job |
+|---|---|---|
+| GitHub Actions, on the processor | [NVIDIA Nemotron 3 Nano 4B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF), NVIDIA Nemotron Open Model License | Writes the briefing twice a day |
+| Your browser, on the graphics chip | [Qwen3.5](https://huggingface.co/Qwen), Apache 2.0, through [WebLLM](https://github.com/mlc-ai/web-llm) | Phrases the assistant's answers |
+| Local version only, optional | Any model in [Ollama](https://ollama.com), Nemotron first | Same, in place of the browser model |
+
+Models only rephrase facts Marsad has found. Sentences with numbers or names that are not in the sources are removed, and the sources stay one tap away. Without a model, every answer still works.
 
 This is a hobby-grade instrument on 10-metre images. It is not financial advice.
 
 ## How it works
 
-Everything runs in the browser. `core/` holds the image reading and the measurements, and the same code runs in the daily GitHub Actions job (`scripts/daily.mjs`), which publishes the results to GitHub Pages. History is kept on the `data` branch.
+Everything runs in the browser. `core/` holds the shared logic: image reading, measurements, story grouping, search and fact checks. The same code runs in two GitHub Actions jobs that publish to GitHub Pages: `site.yml` twice a day (satellites, briefing) and `fresh.yml` every hour (news, prices, disasters, launches). An open page picks up new data by itself. Data is kept on the `data` branch. The hourly job switches itself on only while the repository is public, because that is when it is free.
 
 ```
 npm test         # checks the measurements on synthetic scenes
 npm run daily    # refreshes data/ on your computer (Node 22 or later)
 ```
 
-To add a place for everyone, add a line to `data/trackers.json` and open a pull request.
+To add a place, add a line to `data/trackers.json`. To add a news outlet, add a line to `scripts/sources.mjs`. Then open a pull request.
 
 ## Data and credits
 
-Copernicus Sentinel-1 and Sentinel-2, through [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) · [Sentinel-2 cloudless](https://s2maps.eu) by EOX, contains modified Copernicus Sentinel data 2016, CC BY 4.0 · ESA WorldCover, CC BY 4.0 · NASA GIBS and EONET · USGS · [IMF PortWatch](https://portwatch.imf.org) · [CelesTrak](https://celestrak.org) · © OpenStreetMap contributors, ODbL. Headlines link to their publishers' RSS feeds. Each source keeps its own terms.
+Copernicus Sentinel-1 and Sentinel-2, through [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) · [Sentinel-2 cloudless](https://s2maps.eu) by EOX, contains modified Copernicus Sentinel data 2016, CC BY 4.0 · ESA WorldCover, CC BY 4.0 · NASA GIBS and EONET · USGS · [IMF PortWatch](https://portwatch.imf.org) · [CelesTrak](https://celestrak.org) · © OpenStreetMap contributors, ODbL. · NOAA · GDACS · World Bank · US EIA and IMF prices through FRED · [Open-Meteo](https://open-meteo.com) · [Exchange Rate API](https://www.exchangerate-api.com) · CoinGecko · The Space Devs · Wikipedia. Only headlines and links are kept, the articles stay with their publishers. The outlets are listed in `scripts/sources.mjs`. Each source keeps its own terms.
 
-Bundled: MapLibre GL JS (BSD-3-Clause), satellite.js (MIT), Archivo (OFL 1.1). Licences are in `web/vendor/`.
+Bundled: MapLibre GL JS (BSD-3-Clause), WebLLM (Apache 2.0), satellite.js (MIT), Archivo (OFL 1.1). Licences are in `web/vendor/`.
 
 Marsad's own code is under the [MIT licence](LICENSE).

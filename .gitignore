@@ -1,5 +1,10 @@
 data/state.json
-data/feeds.json
+data/news.json
+data/world.json
+data/countries.json
+data/brief.json
+data/alerts.xml
+data/launches.ics
 *.tmp
 __pycache__/
 node_modules/

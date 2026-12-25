@@ -1,5 +1,5 @@
 name: Site
-# Every day: read the new images, run the checks, publish.
+# Twice a day: satellite readings, news, markets and the written briefing. Fresh.yml refreshes the rest every hour.
 on:
   schedule:
     - cron: "23 4 * * *"
@@ -7,6 +7,11 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: full
 concurrency:
   group: site
   cancel-in-progress: false
@@ -16,42 +21,61 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      public: ${{ steps.repo.outputs.public }}
     permissions:
-      contents: write   # keeps the readings on the data branch
-      actions: write    # keeps the daily schedule switched on
+      contents: write   # keeps the data on the data branch
+      actions: write    # keeps the schedules switched on
+    env:
+      MODE: ${{ inputs.mode || 'full' }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node --test tests/*.test.mjs
-      - name: Get the readings so far
+      - id: repo
+        name: Is the repository public?
+        run: echo "public=$(gh api "repos/${{ github.repository }}" -q '.private | not')" >> "$GITHUB_OUTPUT"
+      - name: Get the data so far
         run: |
           if git ls-remote --exit-code --heads origin data > /dev/null; then
             git fetch --depth=1 origin data
-            git show FETCH_HEAD:state.json > data/state.json
-            git show FETCH_HEAD:feeds.json > data/feeds.json
+            for f in state news world countries brief; do git show "FETCH_HEAD:$f.json" > "data/$f.json" 2>/dev/null || rm -f "data/$f.json"; done
           fi
-      - name: Read the new images
+      - name: Keep the open model between runs
+        if: env.MODE == 'full'
+        uses: actions/cache@v4
+        with:
+          path: ~/llm
+          key: nemotron-3-nano-4b-q4-1
+      - name: Start NVIDIA Nemotron
+        if: env.MODE == 'full'
+        continue-on-error: true
+        run: bash scripts/model.sh
+      - name: Collect
         run: node scripts/daily.mjs
-      - name: Keep the readings
+      - name: Keep the data
         run: |
-          mkdir "$RUNNER_TEMP/data" && cp data/state.json data/feeds.json "$RUNNER_TEMP/data/"
+          mkdir "$RUNNER_TEMP/data" && cp data/*.json "$RUNNER_TEMP/data/" && rm "$RUNNER_TEMP/data/trackers.json"
           cd "$RUNNER_TEMP/data" && git init -q -b data
           git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -q -m "Readings of $(date -u +%F)"
+          git add -A && git commit -q -m "Data of $(date -u +%FT%H:%M)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
-      - name: Keep the schedule on
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/site.yml/enable"
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Keep the schedules on
+        # Hourly runs are free for public repositories only, so they stay off while this one is private.
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/site.yml/enable"
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/fresh.yml/${{ steps.repo.outputs.public == 'true' && 'enable' || 'disable' }}" || true
       - name: Collect the site
-        run: mkdir _site && cp -r index.html web core data _site/
+        run: mkdir _site && cp -r index.html manifest.webmanifest sw.js web core data _site/
       - uses: actions/upload-pages-artifact@v3
+        if: steps.repo.outputs.public == 'true'
         with:
           path: _site
   deploy:
-    if: ${{ !github.event.repository.private }}
+    if: needs.build.outputs.public == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:

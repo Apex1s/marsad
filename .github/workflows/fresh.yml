@@ -1,0 +1,16 @@
+name: Fresh
+# Every hour: news, disasters, prices and launches.
+on:
+  schedule:
+    - cron: "53 * * * *"
+  workflow_dispatch:
+jobs:
+  fresh:
+    uses: ./.github/workflows/site.yml
+    with:
+      mode: quick
+    permissions:
+      contents: write
+      actions: write
+      pages: write
+      id-token: write
