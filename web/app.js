@@ -1,0 +1,558 @@
+import { boxAround, isoDay, addDays, days } from '../core/geo.js';
+import * as img from '../core/imagery.js';
+import { METHODS, format, judge, loadOptical, loadVessels, compare, opticalReading, updateHistory } from '../core/measure.js';
+import { readQuestion } from '../core/ask.js';
+import { writeAnswer, longDate, numbersAgree } from '../core/report.js';
+import { $, $$, esc, safeUrl, shortDate, toast, store, download, lineChart } from './ui.js';
+import { CATS, createMap, points, nightShape, satelliteShapes } from './map.js';
+
+const REPO = 'https://github.com/Apex1s/marsad';
+const LIVE = 'https://apex1s.github.io/marsad/data/';
+const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const today = () => isoDay(Date.now());
+const S = {
+  places: [], state: { trackers: {}, events: [] }, feeds: {}, tab: 'places', find: '', open: new Set(['shipping', 'fertilizer']),
+  mine: store.get('mine', []), watch: new Set(store.get('watch', [])), questions: store.get('questions', []),
+  off: new Set(store.get('off', [])), base: 'mosaic', layers: { names: true }, flat: store.get('flat', false), run: 0, pick: null, group: 'none',
+};
+const all = () => [...S.places, ...S.mine];
+const placeById = (id) => all().find((p) => p.id === id);
+const historyOf = (p) => (p.cat === 'mine' ? p.history : S.state.trackers[p.id]?.history) ?? [];
+const statusOf = (p) => judge(p.method, historyOf(p));
+const saveMine = () => { if (!store.set('mine', S.mine)) toast('This browser will not keep your places after you close the page'); };
+
+// ---------- Data ----------
+async function json(url) { const r = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
+async function newest(name, stamp) {
+  const found = await Promise.allSettled([json(`data/${name}`), ...(LOCAL ? [json(LIVE + name)] : [])]);
+  return found.filter((f) => f.status === 'fulfilled').map((f) => f.value).sort((a, b) => (stamp(a) < stamp(b) ? 1 : -1))[0];
+}
+
+// ---------- Map ----------
+let map, ready = false, popup;
+try { map = createMap(); } catch { $('#map').innerHTML = '<p style="color:#fff;padding:120px 24px;text-align:center">The map needs WebGL, which this browser has switched off. Places, readings and questions still work.</p>'; }
+const src = (id, data) => ready && map.getSource(id)?.setData(data);
+const show = (id, on) => ready && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+function drawPlaces() {
+  src('places', points(all().filter((p) => !S.off.has(p.cat)).map((p) => ({ lon: p.lon, lat: p.lat, id: p.id, name: p.name, cat: p.cat, alert: ['up', 'down'].includes(statusOf(p).state) ? 1 : 0 }))));
+}
+function setBase(b) { S.base = b; for (const id of ['mosaic', 'daily', 'night']) show(id, id === b); }
+function setGround() {
+  if (!ready) return;
+  map.setProjection({ type: S.flat ? 'mercator' : 'globe' });
+  $('#ground').textContent = S.flat ? 'Globe' : 'Flat';
+}
+function sideSpace() {
+  if (innerWidth <= 860) return { top: 70, bottom: innerHeight * 0.47, left: 0, right: 0 };
+  return { left: 390, right: $('#sheet').hidden ? 0 : 470, top: 0, bottom: 0 };
+}
+function flyTo(p, zoom) { map?.flyTo({ center: [p.lon, p.lat], zoom: zoom ?? Math.min(13, 14.6 - Math.log2(p.km ?? 4)), padding: sideSpace(), essential: false }); }
+function frame(p) {
+  if (!p) return src('frame', points([]));
+  const [w, s, e, n] = boxAround(p.lat, p.lon, p.km);
+  src('frame', { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[w, s], [e, s], [e, n], [w, n], [w, s]] } });
+}
+function showScene(pass) {
+  if (!ready) return;
+  $$('[data-scene]').forEach((b) => { b.textContent = 'Show on map'; });
+  for (let i = 0; i < 4; i++) { if (map.getLayer(`scene${i}`)) map.removeLayer(`scene${i}`); if (map.getSource(`scene${i}`)) map.removeSource(`scene${i}`); }
+  pass?.items.slice(0, 4).forEach((_, i) => {
+    map.addSource(`scene${i}`, { type: 'raster', tiles: [img.tileUrl(pass, i)], tileSize: 512, minzoom: 8, maxzoom: 15, attribution: 'Contains modified Copernicus Sentinel data, via Microsoft Planetary Computer' });
+    map.addLayer({ id: `scene${i}`, type: 'raster', source: `scene${i}`, minzoom: 7 }, 'names');
+  });
+}
+function bubble(at, html) { popup?.remove(); popup = new maplibregl.Popup({ closeButton: false, maxWidth: '270px' }).setLngLat(at).setHTML(html).addTo(map); }
+
+const liveOn = (id) => !!S.layers[id];
+function setLayer(id, on) {
+  S.layers[id] = on;
+  for (const l of { sats: ['sats', 'sat-names', 'orbits'] }[id] ?? [id]) show(l, on);
+  if (on) loadLive(id).catch(() => toast('That layer could not be loaded right now'));
+}
+const loaded = {};
+async function loadLive(id) {
+  if (id === 'dark') return src('dark', nightShape());
+  if (id === 'sats') { const s = satelliteShapes(S.feeds.orbits); src('sats', s.spots); return src('orbits', s.lines); }
+  if (id === 'lanes') return src('lanes', points(laneList().map((l) => ({ lon: l.at[1], lat: l.at[0], label: `${l.name}\n${l.now} ships a day` }))));
+  if (loaded[id] && Date.now() - loaded[id] < 6e5) return;
+  if (id === 'quakes') {
+    const d = await json('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson');
+    S.quakes = d.features.map((f) => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], mag: f.properties.mag, place: f.properties.place, time: f.properties.time, url: f.properties.url }));
+    src('quakes', points(S.quakes));
+  }
+  if (id === 'hazards') {
+    const d = await json('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&days=20&limit=300');
+    S.hazards = d.events.map((e) => { const g = e.geometry?.at(-1); return g?.type === 'Point' ? { lon: g.coordinates[0], lat: g.coordinates[1], title: e.title, kind: e.categories?.[0]?.title ?? '', time: g.date, url: e.sources?.[0]?.url ?? e.link } : null; }).filter(Boolean);
+    src('hazards', points(S.hazards));
+  }
+  loaded[id] = Date.now();
+  if (S.tab === 'live') render();
+}
+const LANES = {
+  'Suez Canal': [30.6, 32.3], 'Panama Canal': [9.1, -79.7], 'Bosporus Strait': [41.1, 29.1], 'Bab el-Mandeb Strait': [12.6, 43.4], 'Malacca Strait': [2.5, 101.5], 'Strait of Hormuz': [26.5, 56.5],
+  'Cape of Good Hope': [-35.2, 18.5], 'Gibraltar Strait': [35.95, -5.6], 'Dover Strait': [51, 1.5], 'Oresund Strait': [55.9, 12.7], 'Taiwan Strait': [24.5, 119.6], 'Korea Strait': [34.3, 129.3],
+  'Tsugaru Strait': [41.4, 140.6], 'Luzon Strait': [20.4, 121], 'Lombok Strait': [-8.7, 115.8], 'Bohai Strait': [38.4, 121], 'Sunda Strait': [-6, 105.8], 'Makassar Strait': [-1.5, 118], 'Yucatan Channel': [21.8, -85.7], 'Mindoro Strait': [12.4, 120.6],
+};
+const mean = (a) => a.reduce((s, v) => s + v, 0) / a.length;
+function laneList() {
+  return Object.entries(S.feeds.transits ?? {}).filter(([k, v]) => LANES[k] && v.length > 14).map(([name, v]) => {
+    const now = Math.round(mean(v.slice(-7).map((r) => r[1]))), past = mean(v.slice(0, -7).map((r) => r[1]));
+    return { name, at: LANES[name], now, past, rows: v };
+  }).sort((a, b) => b.now - a.now);
+}
+const laneFor = (p) => (p.cat === 'shipping' ? { hormuz: 'Strait of Hormuz', 'bab-el-mandeb': 'Bab el-Mandeb Strait', gibraltar: 'Gibraltar Strait', 'suez-south': 'Suez Canal', 'port-said': 'Suez Canal', singapore: 'Malacca Strait', panama: 'Panama Canal', dover: 'Dover Strait', marmara: 'Bosporus Strait' }[p.id] : null);
+
+// ---------- Left panel ----------
+const STATE_TEXT = { up: 'Above usual', down: 'Below usual', normal: 'Usual', new: 'Building history', none: 'Waiting for a clear view' };
+function placeRow(p) {
+  const s = statusOf(p);
+  const mark = s.state === 'up' || s.state === 'down' ? s.state : '';
+  return `<button class="row" data-place="${esc(p.id)}"><b>${esc(p.name)}</b><span class="val ${mark}">${s.now ? esc(format(p.method, s.now.value)) : ''}</span>
+    <span class="soft">${esc(p.country || METHODS[p.method].label)}</span><span class="soft when">${s.now ? shortDate(s.now.date) : 'no reading yet'}</span></button>`;
+}
+const VIEWS = {
+  places() {
+    const q = S.find.trim().toLowerCase();
+    const list = all().filter((p) => !q || `${p.name} ${p.country} ${p.note} ${CATS[p.cat][0]}`.toLowerCase().includes(q));
+    const groups = Object.keys(CATS).map((c) => [c, list.filter((p) => p.cat === c)]).filter(([, l]) => l.length);
+    return `<label class="sr" for="find">Search places</label><input id="find" class="search" type="search" placeholder="Search ${all().length} places" value="${esc(S.find)}">
+      ${groups.map(([c, l]) => { const open = q || S.open.has(c); return `<section class="group"><button data-group="${c}" aria-expanded="${!!open}"><i class="dot" style="--c:${c === 'mine' ? '#17143a' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${l.length}</span></button>${open ? l.map(placeRow).join('') : ''}</section>`; }).join('')}
+      ${groups.length ? '' : `<p class="empty">No place matches “${esc(S.find)}”.</p><button class="btn main" data-askfor="${esc(S.find)}">Ask about it instead</button>`}
+      <div class="btns" style="margin-top:20px"><button class="btn" data-do="add">Add your own place</button><a class="btn" target="_blank" rel="noopener" href="${REPO}/issues/new?title=${encodeURIComponent('New place: ')}&body=${encodeURIComponent('Name:\nCoordinates:\nWhat to measure (vessels, change, water, heat):\nWhy it matters:')}">Suggest one for everyone</a></div>`;
+  },
+  events() {
+    const list = (S.state.events ?? []).filter((e) => placeById(e.id));
+    const news = (S.feeds.news ?? []).slice().sort((a, b) => (a.date < b.date ? 1 : -1));
+    const cat = S.newsCat ?? 'all';
+    return `<h2>Unusual readings</h2><p class="soft small" style="margin:4px 0 14px">Places whose latest reading is far from their own recent past.</p>
+      ${list.slice(0, 30).map((e) => { const p = placeById(e.id); const pass = passOf(p, e); return `<button class="event" data-place="${esc(p.id)}">
+        ${pictures(pass, p, 480, 'pic')}<h3>${esc(p.name)}</h3><span class="${e.dir}">${esc(format(p.method, e.value))}</span> <span class="soft">against a typical ${esc(format(p.method, e.typical))}. ${esc(METHODS[p.method].label)}, ${shortDate(e.date)}</span></button>`; }).join('') || `<p class="empty">Nothing unusual ${S.state.asof ? 'in the latest update' : 'yet. The first daily update has not run'}.</p>`}
+      <h2 style="margin-top:22px">Headlines</h2>
+      <div class="chips">${['all', ...new Set(news.map((n) => n.cat))].map((c) => `<button data-news="${c}" aria-pressed="${c === cat}">${c === 'all' ? 'All' : esc(CATS[c]?.[0] ?? c)}</button>`).join('')}</div>
+      ${news.filter((n) => cat === 'all' || n.cat === cat).slice(0, 60).map(newsRow).join('') || '<p class="empty">No headlines loaded yet.</p>'}`;
+  },
+  watch() {
+    const list = all().filter((p) => S.watch.has(p.id) || p.cat === 'mine');
+    return `<h2>Watching</h2>${list.length ? list.map(placeRow).join('') : '<p class="empty">You are not watching anything yet. Open a place and choose Watch, or add your own.</p>'}
+      <div class="btns" style="margin-top:16px"><button class="btn main" data-do="add">Add your own place</button>${S.mine.length ? '<button class="btn" data-do="refresh">Update my places now</button>' : ''}</div>
+      ${S.mine.length ? '<p class="soft small" style="margin-top:12px">Your own places are measured in this browser, once a day when you open the page. They stay on this device.</p>' : ''}`;
+  },
+  live() {
+    const lanes = laneList();
+    const toggles = [['sats', 'Imaging satellites', S.feeds.orbits?.length], ['lanes', 'Ships a day in each strait', lanes.length], ['quakes', 'Earthquakes this week', S.quakes?.length], ['hazards', 'Fires, storms and volcanoes', S.hazards?.length], ['dark', 'Day and night']];
+    return `<h2>Live Earth</h2><p class="soft small" style="margin:4px 0 8px">Tap anything on the map.</p>
+      ${toggles.map(([id, name, n]) => `<label class="row" style="display:flex;gap:10px;cursor:pointer"><input type="checkbox" data-layer="${id}" ${liveOn(id) ? 'checked' : ''}><b>${name}</b><span class="soft num" style="margin-left:auto">${n ?? ''}</span></label>`).join('')}
+      ${lanes.length ? `<h3 style="margin:22px 0 4px">Ship passages, seven-day average</h3><table><thead><tr><th>Strait</th><th>A day</th><th>Vs earlier</th></tr></thead><tbody>${lanes.map((l) => { const d = l.past ? ((l.now - l.past) / l.past) * 100 : 0; return `<tr><td>${esc(l.name)}</td><td>${l.now}</td><td class="${d > 15 ? 'up' : d < -15 ? 'down' : ''}">${Math.abs(d) < 0.5 ? '' : d > 0 ? '+' : '−'}${Math.abs(d).toFixed(0)}%</td></tr>`; }).join('')}</tbody></table><p class="soft small" style="margin-top:8px">Source: IMF PortWatch, ship transponder data to ${shortDate(lanes[0].rows.at(-1)[0])}. “Earlier” is the three months before.</p>` : ''}`;
+  },
+  questions() {
+    const q = (S.findQ ?? '').toLowerCase();
+    const list = S.questions.filter((x) => !q || `${x.text} ${x.headline}`.toLowerCase().includes(q));
+    const by = S.group === 'none' ? [['', list]] : [...Map.groupBy ? Map.groupBy(list, (x) => (S.group === 'place' ? x.place.name : METHODS[x.method].label)) : [['', list]]];
+    return `<h2>Your questions</h2>${S.questions.length ? `<label class="sr" for="findQ">Search questions</label><input id="findQ" class="search" type="search" style="margin-top:10px" placeholder="Search your questions" value="${esc(S.findQ ?? '')}">
+      <div class="chips">${[['none', 'Newest'], ['place', 'By place'], ['measure', 'By measure']].map(([k, l]) => `<button data-by="${k}" aria-pressed="${S.group === k}">${l}</button>`).join('')}</div>` : ''}
+      ${by.map(([k, l]) => `${k ? `<h3 style="margin-top:16px">${esc(k)}</h3>` : ''}${l.map((x) => `<button class="row" data-question="${x.id}"><b>${esc(x.headline)}</b><span class="soft when">${shortDate(x.asked)}</span><span class="soft">${esc(x.text)}</span></button>`).join('')}`).join('') || ''}
+      ${list.length ? '<div class="btns" style="margin-top:16px"><button class="btn" data-do="forget">Clear all questions</button></div>' : `<p class="empty">${S.questions.length ? 'No question matches.' : 'Questions you run are kept here, on this device only.'}</p>`}`;
+  },
+};
+const newsRow = (n) => `<a class="news" href="${safeUrl(n.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(n.title)}</span><span class="soft">${esc(n.site)}${n.date ? `, ${shortDate(n.date)}` : ''}</span></a>`;
+function render() {
+  $$('nav button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
+  const body = $('#body'), top = body.scrollTop, focus = document.activeElement?.id;
+  body.innerHTML = VIEWS[S.tab]();
+  body.scrollTop = top;
+  if (focus === 'find' || focus === 'findQ') { const i = $(`#${focus}`); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); }
+}
+function go(tab) {
+  const was = S.tab;
+  S.tab = tab; $('#body').scrollTop = 0; render();
+  if (tab === 'live' && was !== 'live') { S.back = S.base; setBase('night'); for (const l of ['sats', 'lanes', 'dark', 'quakes']) setLayer(l, true); render(); }
+  if (was === 'live' && tab !== 'live') { setBase(S.back ?? 'mosaic'); for (const l of ['sats', 'lanes', 'dark', 'quakes', 'hazards']) setLayer(l, false); }
+  $('#skyline').hidden = tab !== 'live';
+  drawLayers();
+}
+
+// ---------- Layers ----------
+function drawLayers() {
+  const count = (c) => all().filter((p) => p.cat === c).length;
+  $('#layers').innerHTML = `<fieldset><legend>Base image</legend>${[['mosaic', 'Cloud-free mosaic'], ['daily', `Yesterday’s Earth, ${shortDate(Date.now() - 864e5)}`], ['night', 'City lights']].map(([k, l]) => `<label><input type="radio" name="base" value="${k}" ${S.base === k ? 'checked' : ''}>${l}</label>`).join('')}
+    <label><input type="checkbox" data-layer="names" ${S.layers.names ? 'checked' : ''}>Place names and borders</label></fieldset>
+    <fieldset><legend>Places</legend>${Object.keys(CATS).filter(count).map((c) => `<label><input type="checkbox" data-cat="${c}" ${S.off.has(c) ? '' : 'checked'}><i class="dot" style="--c:${c === 'mine' ? '#17143a' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${count(c)}</span></label>`).join('')}</fieldset>
+    <fieldset style="margin:0"><legend>Live</legend>${[['sats', 'Imaging satellites'], ['lanes', 'Ships a day'], ['quakes', 'Earthquakes'], ['hazards', 'Fires, storms, volcanoes'], ['dark', 'Day and night']].map(([k, l]) => `<label><input type="checkbox" data-layer="${k}" ${liveOn(k) ? 'checked' : ''}>${l}</label>`).join('')}</fieldset>`;
+}
+
+// ---------- Right sheet ----------
+const passOf = (p, r) => ({ collection: METHODS[p.method ?? p].sensor === 'radar' ? 'sentinel-1-grd' : 'sentinel-2-l2a', items: r.items, date: r.date });
+const pictures = (pass, p, size, cls = '') => `<span class="${cls}" style="display:block">${pass.items.slice(0, 4).map((_, i) => `<img loading="lazy" alt="" src="${esc(img.pictureUrl(pass, boxAround(p.lat, p.lon, p.km), size, i))}">`).join('')}</span>`;
+const layersOf = (pass, p) => pass.items.slice(0, 4).map((_, i) => `<img alt="" crossorigin="anonymous" src="${esc(img.pictureUrl(pass, boxAround(p.lat, p.lon, p.km), 768, i))}">`).join('');
+const fullDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const slider = (a, b, p) => `<div class="compare">${layersOf(a, p)}<div class="after">${layersOf(b, p)}</div><div class="edge"></div><span class="tag l">${fullDate(a.date)}</span><span class="tag r">${fullDate(b.date)}</span><input type="range" min="0" max="100" value="50" aria-label="Slide between ${shortDate(a.date)} and ${shortDate(b.date)}"></div>`;
+
+function openSheet(title, sub, html) {
+  const s = $('#sheet');
+  s.innerHTML = `<div class="top"><div><h2>${esc(title)}</h2><p class="soft small">${sub}</p></div><button class="round" data-do="close" aria-label="Close">✕</button></div><div class="in">${html}</div>`;
+  s.hidden = false; document.body.classList.add('sheet'); $('#layers').hidden = true; $('#layersBtn').setAttribute('aria-expanded', false);
+  s.focus({ preventScroll: true });
+}
+function closeSheet() {
+  S.run++; S.current = null; $('#sheet').hidden = true; document.body.classList.remove('sheet'); frame(null); showScene(null);
+  if (location.hash) history.replaceState(null, '', location.pathname);
+}
+function openPlace(id, fly = true) {
+  const p = placeById(id);
+  if (!p) return;
+  S.run++; S.current = p; showScene(null);
+  const h = historyOf(p), s = statusOf(p), m = METHODS[p.method], t = S.state.trackers[p.id];
+  const last = h.at(-1);
+  const earlier = last && (last.baseItems ? { date: last.base, items: last.baseItems } : h.at(-2) && days(h.at(-2).date, last.date) >= 1 ? h.at(-2) : null);
+  const lane = S.feeds.transits?.[laneFor(p)];
+  const every = p.cat === 'mine' ? p.every : t?.every;
+  const next = every && last ? new Date(+new Date(p.cat === 'mine' ? p.checked ?? last.date : t.checked ?? last.date) + every * 864e5) : null;
+  const words = p.name.toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length > 4 && !['strait', 'mines', 'port', 'anchorage', 'complex', 'terminal'].includes(w));
+  const news = (S.feeds.news ?? []).filter((n) => words.some((w) => n.title.toLowerCase().includes(w))).slice(0, 5);
+  openSheet(p.name, `${esc([CATS[p.cat][0], p.country].filter(Boolean).join(', '))}${p.note ? `. ${esc(p.note)}` : ''}`, `
+    ${last ? `<div><p class="soft">${m.label}, ${longDate(last.date)}</p><p class="big">${esc(format(p.method, last.value))}</p><p class="small" style="margin-top:6px"><span class="${s.state}">${STATE_TEXT[s.state]}</span>${s.typical != null ? `, typical ${esc(format(p.method, s.typical))}` : ''}. ${m.says}.</p></div>`
+    : `<p class="box">No reading yet. ${m.sensor === 'optical' ? 'The place needs a cloud-free image.' : 'The next radar pass will add one.'}</p>`}
+    ${last && earlier ? slider(passOf(p, earlier), passOf(p, last), p) : last ? pictures(passOf(p, last), p, 640, 'pic compare') : ''}
+    <div class="btns"><button class="btn main" data-do="ask-place">Compare other dates</button><button class="btn" data-do="watch">${S.watch.has(p.id) || p.cat === 'mine' ? 'Stop watching' : 'Watch'}</button>${last ? '<button class="btn" data-scene>Show on map</button><button class="btn" data-do="csv">Download readings</button>' : ''}</div>
+    ${h.length > 1 ? `<div><h3>History</h3>${lineChart(h, (v) => format(p.method, v), s.typical)}</div>` : ''}
+    ${lane?.length > 14 ? `<div><h3>${esc(laneFor(p))}: ships passing each day</h3>${lineChart(lane.map((r) => ({ date: r[0], value: r[1] })).filter((_, i, a) => (a.length - 1 - i) % 3 === 0), (v) => Math.round(v).toString())}<p class="soft small">IMF PortWatch, from ship transponders. The count above is a radar snapshot, so the two are not the same number.</p></div>` : ''}
+    ${news.length ? `<div><h3>In the news</h3>${news.map(newsRow).join('')}</div>` : ''}
+    <p class="soft small">${next ? `A satellite comes by about every ${every === 1 ? 'day' : `${every} days`}. Next look around ${shortDate(Math.max(+next, Date.now()))}${m.sensor === 'optical' ? ', if the sky is clear' : ''}.` : ''} ${t?.error ? esc(t.error) + '.' : ''} Contains modified Copernicus Sentinel data.</p>`);
+  frame(p); if (fly) flyTo(p);
+  history.replaceState(null, '', `#place=${encodeURIComponent(p.id)}`);
+}
+
+// ---------- Ask, plan, run ----------
+const steps = (n) => `<ol class="steps">${['Ask', 'Plan', 'Run'].map((s, i) => `<li class="${i <= n ? 'on' : ''}">${s}</li>`).join('')}</ol>`;
+async function geocode(text) {
+  const r = await json(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=en&q=${encodeURIComponent(text)}`);
+  return r.map((x) => {
+    const [s, n, w, e] = x.boundingbox.map(Number);
+    const half = Math.max((n - s) * 55, (e - w) * 55 * Math.cos((x.lat * Math.PI) / 180));
+    return { id: `osm${x.place_id}`, name: x.name || x.display_name.split(',')[0], country: x.display_name, lat: +x.lat, lon: +x.lon, km: Math.min(12, Math.max(2, Math.round(half * 10) / 10)) };
+  });
+}
+async function ask(text) {
+  text = text.trim();
+  if (!text) return $('#q').focus();
+  const run = ++S.run;
+  const plan = readQuestion(text, S.places.concat(S.mine), today());
+  let options = plan.known.slice(0, 5);
+  if (plan.coords) options = [{ id: 'point', name: `${plan.coords.lat}, ${plan.coords.lon}`, country: 'Coordinates', ...plan.coords, km: 4 }];
+  openSheet('Finding the place', esc(text), `${steps(0)}<ul class="log"><li class="now">Looking for the place</li></ul>`);
+  if (!plan.coords && plan.search && !options.length) {
+    try { options = await geocode(plan.search); } catch { toast('Place search is not answering. Pick the spot on the map instead.'); }
+  }
+  if (run !== S.run) return;
+  drawPlan({ ...plan, options });
+}
+function drawPlan(plan) {
+  S.plan = plan;
+  const p = plan.options[0];
+  const wide = (x) => (plan.method === 'vessels' && x ? Math.max(x.km, 10) : x?.km ?? 4);
+  openSheet('Check the plan', esc(plan.text), `${steps(1)}
+    ${p ? '' : `<p class="box">I could not tell which place you mean${plan.search ? ` by “${esc(plan.search)}”` : ''}. Type its name, or pick the spot on the map.</p>`}
+    <form id="plan" class="form">
+      <label class="wide">Place${p ? `<select name="place">${plan.options.map((o, i) => `<option value="${i}">${esc(o.name)}${o.country ? `, ${esc(o.country.slice(0, 70))}` : ''}</option>`).join('')}</select>` : ''}</label>
+      <div class="wide" style="display:flex;gap:8px"><input name="other" aria-label="Another place" placeholder="Another place, or 33.11, -8.61"><button type="button" class="btn" data-do="find">Find</button><button type="button" class="btn" data-do="pick">On map</button></div>
+      <label class="wide">Measure<select name="method">${Object.entries(METHODS).map(([k, m]) => `<option value="${k}" ${k === plan.method ? 'selected' : ''}>${m.label} (${m.sensor === 'radar' ? 'radar, works through cloud' : 'colour images, need clear sky'})</option>`).join('')}</select></label>
+      <label>Before<input type="date" name="before" value="${plan.before}" min="2015-07-01" max="${today()}" required></label>
+      <label>After<input type="date" name="after" value="${plan.after}" min="2015-07-01" max="${today()}" required></label>
+      <label class="wide">Area, distance from centre to edge: <span><output>${wide(p)}</output> km</span><input type="range" name="km" min="1" max="20" step="0.5" value="${wide(p)}" style="padding:0"></label>
+      <div class="wide btns"><button class="btn main" ${p ? '' : 'disabled'}>Run</button></div>
+    </form>
+    <p class="soft small">${plan.assumedDates ? 'No dates in your question, so this compares with three months ago. ' : ''}The closest usable image to each date is used. Images start in mid-2015, and in many places in 2017.</p>`);
+  if (p) { frame({ ...p, km: wide(p) }); flyTo({ ...p, km: wide(p) }); }
+}
+const planPlace = () => { const f = $('#plan'); const o = S.plan.options[+f.place?.value || 0]; return o && { ...o, km: +f.km.value }; };
+
+function logger() {
+  const ul = $('#sheet .log');
+  return {
+    step(t) { $('.now', ul)?.classList.remove('now'); ul.insertAdjacentHTML('beforeend', `<li class="now">${esc(t)}</li>`); },
+    end(bad) { const l = $('.now', ul); l?.classList.remove('now'); if (bad) l?.classList.add('bad'); },
+  };
+}
+async function nearest(place, method, target, notAfter, notBefore, log, alive) {
+  const radar = METHODS[method].sensor === 'radar';
+  const box = boxAround(place.lat, place.lon, place.km);
+  for (const reach of radar ? [20, 60] : [20, 60, 120]) {
+    const to = addDays(target, reach) < notAfter ? addDays(target, reach) : notAfter;
+    const from = addDays(target, -reach) > notBefore ? addDays(target, -reach) : notBefore;
+    if (from > to) continue;
+    const passes = (radar ? await img.radarPasses(box, from, to, 100) : await img.opticalPasses(box, from, to, 150, 70));
+    const wanted = +new Date(`${target}T12:00:00Z`);
+    passes.sort((a, b) => Math.abs(a.time - wanted) + (a.cloud ?? 0) * 6e6 - Math.abs(b.time - wanted) - (b.cloud ?? 0) * 6e6);
+    for (const pass of passes.slice(0, 7)) {
+      if (!alive()) return null;
+      log.step(`Reading ${longDate(pass.date)}`);
+      const r = radar ? await loadVessels(pass, place) : await loadOptical(pass, place, 512);
+      if (r.ok) return r;
+    }
+  }
+  return null;
+}
+async function runPlan() {
+  const f = $('#plan'), place = planPlace(), method = f.method.value;
+  let [before, after] = [f.before.value, f.after.value].sort();
+  if (!place) return;
+  if (days(before, after) < 3) return toast('Choose dates at least three days apart');
+  const run = ++S.run, alive = () => run === S.run, text = S.plan.text;
+  openSheet(place.name, esc(text), `${steps(2)}<ul class="log"></ul>`);
+  const log = logger();
+  try {
+    const middle = isoDay((+new Date(before) + +new Date(after)) / 2);
+    log.step(`Looking for ${METHODS[method].sensor === 'radar' ? 'radar' : 'clear'} images near ${longDate(before)}`);
+    const a = await nearest(place, method, before, middle, '2015-06-23', log, alive);
+    if (!alive()) return;
+    if (!a) throw new Error(`No usable image was found near ${longDate(before)}. Try another date or a smaller area.`);
+    log.step(`Looking for images near ${longDate(after)}`);
+    const b = await nearest(place, method, after, today(), addDays(a.pass.date, 1), log, alive);
+    if (!alive()) return;
+    if (!b) throw new Error(`No usable image was found near ${longDate(after)}. Try another date or a smaller area.`);
+    log.step('Measuring');
+    await new Promise((r) => setTimeout(r, 30));
+    const radar = METHODS[method].sensor === 'radar';
+    const change = radar ? null : compare(a, b, place.km);
+    const side = (x) => ({ date: x.pass.date, items: x.pass.items, value: radar ? x.count : method === 'change' ? null : opticalReading(method, x, null, place.km).value, clear: radar ? x.coverage : x.info.clearShare, table: radar ? null : { water: x.info.waterKm2, green: x.info.greenKm2, bare: x.info.bareKm2, heat: x.info.hotspots } });
+    const result = { id: Date.now(), asked: new Date().toISOString(), text, method, place: { id: place.id, name: place.name, country: place.country ?? '', lat: place.lat, lon: place.lon, km: place.km }, before: side(a), after: side(b), change: change && { share: change.share, km2: change.km2 } };
+    Object.assign(result, writeAnswer(result));
+    log.end();
+    S.questions = [result, ...S.questions].slice(0, 100); store.set('questions', S.questions);
+    drawResult(result, radar ? { targets: [a.targets, b.targets] } : { mask: change.mask, n: b.scene.n });
+    if (S.tab === 'questions') render();
+  } catch (e) {
+    if (!alive()) return;
+    log.end(true);
+    const plain = /No usable image/.test(e.message) ? e.message : 'The image service did not answer properly. Wait a minute and run it again.';
+    $('#sheet .in').insertAdjacentHTML('beforeend', `<p class="box">${esc(plain)}</p><div class="btns"><button class="btn main" data-do="replan">Change the plan</button></div>`);
+  }
+}
+function drawResult(r, extra) {
+  S.run++; S.result = r; S.current = null;
+  const p = r.place, A = passOf({ method: r.method }, r.before), B = passOf({ method: r.method }, r.after);
+  const T = r.before.table && [['Open water', 'water'], ['Vegetation', 'green'], ['Bare or built', 'bare'], ['Hot spots', 'heat']];
+  openSheet(r.headline, esc(r.text), `
+    <div id="answer">${r.lines.map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+    ${slider(A, B, p)}
+    ${extra ? `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="marks" checked>${extra.mask ? 'Mark what changed, in orange' : 'Circle the ships that were counted'}</label>` : ''}
+    <div class="box"><p><b>Confidence: ${r.trust.level.toLowerCase()}</b></p><p>${esc(r.trust.why)}</p><p class="soft">${esc(r.limits)}</p></div>
+    ${T ? `<table><thead><tr><th>In the frame</th><th>${shortDate(r.before.date)}</th><th>${shortDate(r.after.date)}</th></tr></thead><tbody>${T.map(([l, k]) => `<tr><td>${l}</td><td>${esc(format(k, r.before.table[k]))}</td><td>${esc(format(k, r.after.table[k]))}</td></tr>`).join('')}</tbody></table>` : ''}
+    <div class="btns"><button class="btn main" data-do="save">Save report</button><button class="btn" data-do="keep">Watch this place</button><button class="btn" data-scene>Show on map</button><button class="btn" data-do="again">New dates</button>${LOCAL ? '<button class="btn" data-do="rewrite">Rewrite with local AI</button>' : ''}</div>
+    <details><summary>Images used</summary><p class="links soft" style="margin-top:6px">${[...r.before.items, ...r.after.items].map(esc).join('<br>')}<br>Contains modified Copernicus Sentinel data, via Microsoft Planetary Computer.</p></details>`);
+  if (extra) marks(extra);
+  frame(p); flyTo(p);
+}
+function marks({ mask, n, targets }) {
+  const box = $('#sheet .compare');
+  const canvas = (cls) => { const c = document.createElement('canvas'); c.className = `marks ${cls}`; return c; };
+  if (mask) {
+    const c = canvas(''); c.width = c.height = n;
+    const x = c.getContext('2d'), im = x.createImageData(n, n);
+    for (let i = 0; i < mask.length; i++) if (mask[i]) im.data.set([255, 122, 26, 175], i * 4);
+    x.putImageData(im, 0, 0); $('.after', box).append(c);
+  } else {
+    [[box, targets[0]], [$('.after', box), targets[1]]].forEach(([el, list]) => {
+      const c = canvas(''); c.width = c.height = 840;
+      const x = c.getContext('2d'); x.strokeStyle = '#ffb000'; x.lineWidth = 2;
+      for (const [u, v] of list) { x.beginPath(); x.arc(u * 840, v * 840, 9, 0, 7); x.stroke(); }
+      el === box ? $('.after', box).before(c) : el.append(c);
+    });
+  }
+}
+async function saveReport() {
+  const r = S.result, copy = $('#sheet .in').cloneNode(true);
+  toast('Preparing the report');
+  const real = $$('#sheet .compare img'), marksOf = $$('#sheet .compare canvas');
+  $$('.compare img', copy).forEach((im, i) => {
+    try { const c = document.createElement('canvas'); c.width = real[i].naturalWidth; c.height = real[i].naturalHeight; c.getContext('2d').drawImage(real[i], 0, 0); im.src = c.toDataURL(); } catch { /* the picture keeps its web address */ }
+  });
+  $$('.compare canvas', copy).forEach((c, i) => { const im = document.createElement('img'); im.src = marksOf[i].toDataURL(); im.hidden = marksOf[i].hidden; c.replaceWith(im); });
+  const box = $('.compare', copy), after = $('.after', box);
+  const stack = (nodes, date) => `<figure><div class="stack">${nodes.map((n) => n.outerHTML).join('')}</div><figcaption>${longDate(date)}</figcaption></figure>`;
+  const left = [...box.children].filter((n) => n.tagName === 'IMG'), right = [...after.children];
+  const pair = `<div class="pair">${stack(left, r.before.date)}${stack(right, r.after.date)}</div>`;
+  $$('.btns, label', copy).forEach((n) => n.remove());
+  box.outerHTML = '<!--pair-->'; $('details', copy)?.setAttribute('open', '');
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(r.headline)}</title><style>body{font:16px/1.5 system-ui,sans-serif;color:#17143a;max-width:900px;margin:32px auto;padding:0 20px}h1{line-height:1.2}.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}figure{margin:0}.stack{position:relative;aspect-ratio:1;background:#ddd}.stack img{position:absolute;inset:0;width:100%;height:100%}[hidden]{display:none}.box{background:#f3f2fa;padding:12px 16px;border-radius:8px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 0;border-bottom:1px solid #ddd}.links{font-size:13px;overflow-wrap:anywhere}</style><h1>${esc(r.headline)}</h1><p>${esc(r.text)}</p>${copy.innerHTML.replace('<!--pair-->', () => pair)}<p>${esc(r.place.name)}, ${r.place.lat.toFixed(4)}, ${r.place.lon.toFixed(4)}. Made with Marsad on ${longDate(r.asked)}.</p></html>`;
+  download(`marsad-${r.place.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${r.after.date.slice(0, 10)}.html`, html, 'text/html');
+}
+async function rewrite(button) {
+  button.disabled = true; button.textContent = 'Writing';
+  const r = S.result, facts = `${r.headline}. ${r.lines.join(' ')} Confidence ${r.trust.level}: ${r.trust.why} Limit: ${r.limits}`;
+  try {
+    const { models } = await json('http://localhost:11434/api/tags');
+    if (!models?.length) throw new Error('none');
+    const res = await fetch('http://localhost:11434/api/generate', { method: 'POST', body: JSON.stringify({ model: models[0].name, stream: false, options: { temperature: 0.2 }, prompt: `Question: ${r.text}\nMeasured facts: ${facts}\nAnswer the question in at most 90 words, in the language of the question. Use only these facts. Add no number, cause or guess that is not in them.` }) });
+    const text = (await res.json()).response?.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    if (S.result !== r) return;
+    if (!text || !numbersAgree(text, facts)) toast('The local model added numbers that were not measured, so its text was refused');
+    else $('#answer').innerHTML = text.split(/\n+/).map((l) => `<p>${esc(l)}</p>`).join('');
+  } catch { toast('No local AI found. Install Ollama and one model to use this, it is free'); }
+  button.disabled = false; button.textContent = 'Rewrite with local AI';
+}
+
+// ---------- Your own places ----------
+function addDialog(start = {}) {
+  const d = $('#dialog');
+  d.innerHTML = `<h2>${'Add your own place'}</h2><form id="mine" class="form"><label class="wide">Name<input name="name" required maxlength="60" value="${esc(start.name)}"></label>
+    <label class="wide">Coordinates<input name="at" required placeholder="33.11, -8.61" value="${start.lat != null ? `${start.lat.toFixed(4)}, ${start.lon.toFixed(4)}` : ''}"></label>
+    <label>Measure<select name="method">${Object.entries(METHODS).map(([k, m]) => `<option value="${k}" ${k === (start.method ?? 'change') ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
+    <label>Centre to edge, km<input name="km" type="number" min="1" max="20" step="0.5" value="${start.km ?? 4}" required></label>
+    <div class="wide btns"><button class="btn main">Add</button><button type="button" class="btn" data-do="pickmine">Pick on map</button><button type="button" class="btn" data-do="shut">Cancel</button></div></form>`;
+  if (!d.open) d.showModal();
+}
+async function refreshMine(force) {
+  const due = S.mine.filter((p) => force || !p.updated || Date.now() - new Date(p.updated) > 20 * 36e5).slice(0, force ? 50 : 6);
+  if (!due.length || S.busy) return;
+  S.busy = true;
+  if (force) toast('Updating your places');
+  let failed = 0;
+  for (const p of due) {
+    try { const r = await updateHistory(p, p.history, { today: today(), max: 5 }); Object.assign(p, { history: r.history, every: r.every, checked: r.checked, updated: new Date().toISOString() }); saveMine(); } catch { failed++; }
+    if (S.tab === 'watch' || S.tab === 'places') render();
+    if (S.current === p) openPlace(p.id, false);
+  }
+  S.busy = false; drawPlaces();
+  if (force || failed) toast(failed ? `${failed} of your places could not be updated. Try again later.` : 'Your places are up to date');
+}
+function pickOnMap(done) {
+  if (!ready) return toast('The map is not available here');
+  $('#dialog').close(); S.pick = done; map.getCanvas().style.cursor = 'crosshair';
+  if (innerWidth <= 860) { $('#sheet').hidden = true; document.body.classList.remove('sheet'); }
+  toast('Click the spot on the map');
+}
+function helpDialog() {
+  const d = $('#dialog');
+  d.innerHTML = `<h2>How Marsad works</h2>
+    <p>Marsad compares free images from the European Sentinel satellites. Colour images show about 10 metres per pixel and need a clear sky. Radar works at night and through cloud.</p>
+    <p><b>Ask</b> in English or French, check the plan, then run it. The question is read by simple rules, not by a chatbot, so naming the place, the dates and what to measure gives the best result.</p>
+    <h3>What each measure can and cannot tell you</h3>
+    <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(writeAnswer({ place: { name: '' }, method: k, before: { date: '2026-01-01', clear: 1, value: 0 }, after: { date: '2026-01-02', clear: 1, value: 0 }, change: null }).limits)}</li>`).join('')}</ul>
+    <p>A reading is marked unusual when it is far from that place’s own recent past. It never says why. This is not financial advice.</p>
+    <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> ask &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
+    <p>Free data from Copernicus, Microsoft Planetary Computer, NASA, USGS, IMF PortWatch, GDELT, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
+    <button class="btn main" data-do="shut">Close</button>`;
+  d.showModal();
+}
+
+// ---------- Events ----------
+const DO = {
+  close: closeSheet, shut: () => $('#dialog').close(), add: () => addDialog(), refresh: () => refreshMine(true), replan: () => drawPlan(S.plan), save: saveReport,
+  rewrite: (b) => rewrite(b),
+  forget() { if (confirm('Clear all your saved questions?')) { S.questions = []; store.set('questions', []); render(); } },
+  'ask-place'() { const p = S.current; drawPlan({ text: `Compare ${p.name}`, method: p.method, before: addDays(today(), -365), after: today(), options: [p], search: '' }); },
+  again() { const r = S.result; drawPlan({ text: r.text, method: r.method, before: r.before.date.slice(0, 10), after: r.after.date.slice(0, 10), options: [r.place], search: '' }); },
+  watch() {
+    const p = S.current;
+    if (p.cat === 'mine') { if (!confirm(`Remove ${p.name} and its readings?`)) return; S.mine = S.mine.filter((x) => x !== p); saveMine(); closeSheet(); drawPlaces(); drawLayers(); return render(); }
+    S.watch.has(p.id) ? S.watch.delete(p.id) : S.watch.add(p.id);
+    store.set('watch', [...S.watch]); openPlace(p.id, false); render();
+  },
+  keep() {
+    const r = S.result;
+    if (S.places.some((p) => p.id === r.place.id)) { S.watch.add(r.place.id); store.set('watch', [...S.watch]); toast(`Watching ${r.place.name}`); return render(); }
+    addDialog({ ...r.place, method: r.method });
+  },
+  csv() { const p = S.current; download(`marsad-${p.id}.csv`, `date,${p.method},clear_share,images\n${historyOf(p).map((h) => `${h.date},${h.value},${h.clear},${h.items.join(' ')}`).join('\n')}\n`, 'text/csv'); },
+  async find() {
+    const t = $('#plan').other.value.trim(); if (!t) return;
+    const run = S.run, now = { ...S.plan, method: $('#plan').method.value, before: $('#plan').before.value, after: $('#plan').after.value };
+    const c = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(t);
+    if (c && Math.abs(c[1]) <= 85 && Math.abs(c[2]) <= 180) return drawPlan({ ...now, options: [{ id: 'point', name: t, country: 'Coordinates', lat: +c[1], lon: +c[2], km: 4 }] });
+    try { const o = await geocode(t); if (run !== S.run) return; o.length ? drawPlan({ ...now, options: o }) : toast(`Nothing found for “${t}”`); } catch { toast('Place search is not answering. Pick the spot on the map instead.'); }
+  },
+  pick() { const f = $('#plan'), now = { ...S.plan, method: f.method.value, before: f.before.value, after: f.after.value }; pickOnMap((at) => drawPlan({ ...now, options: [{ id: 'point', name: `${at.lat.toFixed(3)}, ${at.lng.toFixed(3)}`, country: 'Picked on the map', lat: at.lat, lon: at.lng, km: 4 }] })); },
+  pickmine() { const f = $('#mine'); const keep = { name: f.name.value, method: f.method.value, km: +f.km.value }; pickOnMap((at) => addDialog({ ...keep, lat: at.lat, lon: at.lng })); },
+};
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button, a');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.do) DO[d.do](b);
+  else if (d.tab) go(d.tab);
+  else if (d.place) openPlace(d.place);
+  else if (d.group) { S.open.has(d.group) ? S.open.delete(d.group) : S.open.add(d.group); render(); }
+  else if (d.news) { S.newsCat = d.news; render(); }
+  else if (d.by) { S.group = d.by; render(); }
+  else if (d.question) drawResult(S.questions.find((q) => q.id === +d.question));
+  else if (d.askfor != null) { $('#q').value = d.askfor; ask(d.askfor); }
+  else if ('scene' in d) {
+    if (b.textContent === 'Hide from map') return showScene(null);
+    const p = S.current ?? S.result.place, r = S.current ? historyOf(p).at(-1) : S.result.after;
+    showScene(passOf(S.current ?? { method: S.result.method }, r)); b.textContent = 'Hide from map'; flyTo(p);
+    if (innerWidth <= 860) { $('#sheet').hidden = true; document.body.classList.remove('sheet'); }
+  }
+});
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.id === 'find') { S.find = t.value; render(); }
+  if (t.id === 'findQ') { S.findQ = t.value; render(); }
+  if (t.closest('.compare')) t.closest('.compare').style.setProperty('--x', `${t.value}%`);
+  if (t.name === 'km' && t.type === 'range') { t.closest('label').querySelector('output').value = t.value; frame(planPlace()); }
+});
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.name === 'base') setBase(t.value);
+  if (t.dataset.layer) { setLayer(t.dataset.layer, t.checked); drawLayers(); }
+  if (t.dataset.cat) { t.checked ? S.off.delete(t.dataset.cat) : S.off.add(t.dataset.cat); store.set('off', [...S.off]); drawPlaces(); }
+  if (t.id === 'marks') $$('#sheet .marks').forEach((c) => { c.hidden = !t.checked; });
+  if (t.closest('#plan') && t.name === 'place') { const f = $('#plan'), p = S.plan.options[+t.value]; f.km.value = p.km; f.querySelector('output').value = p.km; frame(p); flyTo(p); }
+});
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (e.target.id === 'ask') ask($('#q').value);
+  if (e.target.id === 'plan') (document.activeElement?.name === 'other' && $('#plan').other.value ? DO.find() : runPlan());
+  if (e.target.id === 'mine') {
+    const f = e.target, c = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(f.at.value);
+    if (!c || Math.abs(c[1]) > 85 || Math.abs(c[2]) > 180) return toast('Write coordinates as latitude, longitude, for example 33.11, -8.61');
+    const p = { id: `mine-${Date.now()}`, name: f.name.value.trim(), country: '', cat: 'mine', method: f.method.value, lat: +c[1], lon: +c[2], km: +f.km.value, note: '', history: [] };
+    S.mine.push(p); saveMine(); $('#dialog').close(); drawPlaces(); drawLayers(); render(); openPlace(p.id); toast('Added. The first readings take a minute or two.'); refreshMine();
+  }
+});
+$('#help').onclick = helpDialog;
+$('#layersBtn').onclick = () => { const l = $('#layers'); l.hidden = !l.hidden; $('#layersBtn').setAttribute('aria-expanded', !l.hidden); if (!l.hidden) drawLayers(); };
+$('#ground').onclick = () => { S.flat = !S.flat; store.set('flat', S.flat); setGround(); };
+$('#world').onclick = () => map?.flyTo({ center: [-2, 24], zoom: 2, padding: sideSpace() });
+$('#zin').onclick = () => map?.zoomIn(); $('#zout').onclick = () => map?.zoomOut();
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape' && !$('#dialog').open) { S.pick = null; if (map) map.getCanvas().style.cursor = ''; return $('#layers').hidden ? closeSheet() : $('#layersBtn').click(); }
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || $('#dialog').open) return;
+  const k = { '/': () => { go('places'); $('#find').focus(); }, a: () => { closeSheet(); $('#q').focus(); }, l: () => $('#layersBtn').click(), g: () => $('#ground').click(), 0: () => $('#world').click(), '?': helpDialog }[e.key.toLowerCase()];
+  if (k) { e.preventDefault(); k(); }
+});
+map?.on('click', async (e) => {
+  if (S.pick) { const done = S.pick; S.pick = null; map.getCanvas().style.cursor = ''; return done(e.lngLat.wrap()); }
+  const f = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['places', 'clusters', 'quakes', 'hazards', 'lanes', 'sats'] })[0];
+  if (!f) return;
+  const at = f.geometry.coordinates, p = f.properties;
+  if (f.layer.id === 'places') openPlace(p.id);
+  if (f.layer.id === 'clusters') map.easeTo({ center: at, zoom: (await map.getSource('places').getClusterExpansionZoom(p.cluster_id)) + 0.3 });
+  if (f.layer.id === 'quakes') bubble(at, `<b>Magnitude ${(+p.mag).toFixed(1)}</b><br>${esc(p.place)}<br>${shortDate(+p.time)}. <a href="${safeUrl(p.url)}" target="_blank" rel="noopener">USGS</a>`);
+  if (f.layer.id === 'hazards') bubble(at, `<b>${esc(p.title)}</b><br>${esc(p.kind)}, ${shortDate(p.time)}. <a href="${safeUrl(p.url)}" target="_blank" rel="noopener">Source</a>`);
+  if (f.layer.id === 'lanes') bubble(at, `<b>${esc(p.label)}</b><br>Seven-day average, IMF PortWatch`);
+  if (f.layer.id === 'sats') bubble(at, `<b>${esc(p.name)}</b><br>${/Sentinel-1/.test(p.name) ? 'Radar satellite. Marsad counts ships with it.' : /Sentinel-2/.test(p.name) ? 'Colour imaging satellite. Marsad measures ground change with it.' : 'NASA and USGS imaging satellite.'}`);
+});
+for (const l of ['places', 'clusters', 'quakes', 'hazards', 'lanes', 'sats']) {
+  map?.on('mouseenter', l, () => { if (!S.pick) map.getCanvas().style.cursor = 'pointer'; });
+  map?.on('mouseleave', l, () => { if (!S.pick) map.getCanvas().style.cursor = ''; });
+}
+
+// ---------- Start ----------
+render(); drawLayers();
+const mapReady = new Promise((r) => (map ? map.once('style.load', () => { ready = true; map.setPadding(sideSpace()); r(); }) : r()));
+await document.fonts.load('14px Archivo').catch(() => {});
+S.places = await json('data/trackers.json').catch(() => { toast('The list of places could not be loaded. Reload the page.'); return []; });
+const [state, feeds] = await Promise.all([newest('state.json', (s) => s.asof ?? ''), newest('feeds.json', (f) => f.asof?.news ?? '')]);
+if (state) S.state = state;
+if (feeds) S.feeds = feeds;
+$('#asof').textContent = S.state.asof ? `Updated ${shortDate(S.state.asof)}` : '';
+render(); drawLayers();
+await mapReady;
+setGround(); drawPlaces();
+if (S.tab === 'live') for (const [k, on] of Object.entries(S.layers)) if (on) setLayer(k, true);
+const link = new URLSearchParams(location.hash.slice(1));
+if (link.get('place')) openPlace(link.get('place'));
+setInterval(() => { if (liveOn('sats')) loadLive('sats'); if (liveOn('dark')) loadLive('dark'); }, 5000);
+refreshMine();

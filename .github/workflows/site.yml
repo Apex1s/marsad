@@ -1,0 +1,65 @@
+name: Site
+# Every day: read the new images, run the checks, publish.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+    - cron: "23 16 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+concurrency:
+  group: site
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write   # keeps the readings on the data branch
+      actions: write    # keeps the daily schedule switched on
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/*.test.mjs
+      - name: Get the readings so far
+        run: |
+          if git ls-remote --exit-code --heads origin data > /dev/null; then
+            git fetch --depth=1 origin data
+            git show FETCH_HEAD:state.json > data/state.json
+            git show FETCH_HEAD:feeds.json > data/feeds.json
+          fi
+      - name: Read the new images
+        run: node scripts/daily.mjs
+      - name: Keep the readings
+        run: |
+          mkdir "$RUNNER_TEMP/data" && cp data/state.json data/feeds.json "$RUNNER_TEMP/data/"
+          cd "$RUNNER_TEMP/data" && git init -q -b data
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Readings of $(date -u +%F)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
+      - name: Keep the schedule on
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/site.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Collect the site
+        run: mkdir _site && cp -r index.html web core data _site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    if: ${{ !github.event.repository.private }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.go.outputs.page_url }}
+    steps:
+      - id: go
+        uses: actions/deploy-pages@v4

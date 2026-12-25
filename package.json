@@ -1,0 +1,10 @@
+{
+  "name": "marsad",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Free, open satellite watch for ports, mines, energy sites and shipping lanes",
+  "license": "MIT",
+  "scripts": { "test": "node --test tests/*.test.mjs", "daily": "node scripts/daily.mjs", "start": "python serve.py" },
+  "engines": { "node": ">=22" }
+}

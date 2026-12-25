@@ -1,0 +1,6 @@
+data/state.json
+data/feeds.json
+*.tmp
+__pycache__/
+node_modules/
+_site/
