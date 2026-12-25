@@ -1,12 +1,13 @@
-// The open language model. It runs on the visitor's own graphics chip, or in Ollama on the local edition. No key, no server.
+// The open language model. It runs in the page through llama.cpp, on the graphics chip when there is one and on the
+// processor otherwise, or in Ollama on the local edition. No key, no server.
 import { store } from './ui.js';
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 export const SIZES = {
-  small: { label: 'Qwen3.5 0.8B, about 0.5 GB', name: 'Qwen3.5 0.8B', base: 'Qwen3.5-0.8B' },
-  medium: { label: 'Qwen3.5 2B, about 1.2 GB, writes better', name: 'Qwen3.5 2B', base: 'Qwen3.5-2B' },
+  small: { label: 'Qwen3.5 0.8B, 0.5 GB, English and French', name: 'Qwen3.5 0.8B', repo: 'unsloth/Qwen3.5-0.8B-GGUF', file: 'Qwen3.5-0.8B-Q4_K_M.gguf' },
+  large: { label: 'NVIDIA Nemotron 3 Nano 4B, 2.8 GB, English, for strong computers', name: 'NVIDIA Nemotron 3 Nano 4B', repo: 'nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF', file: 'NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf' },
 };
 export const ai = { state: 'off', progress: 0, name: '', note: '' };
-let engine, worker, starting, tell = () => {};
+let engine, starting, tell = () => {};
 export const onAi = (f) => { tell = f; };
 const set = (s) => { Object.assign(ai, s); tell(ai); };
 export const pref = () => store.get('ai', 'auto');
@@ -34,21 +35,19 @@ async function ollama() {
 }
 export function startAi(size = store.get('aiSize', 'small')) {
   starting ??= (async () => {
-    set({ state: 'loading', progress: 0, name: SIZES[size].name, note: '' });
+    set({ state: 'loading', progress: 0, name: (SIZES[size] ?? SIZES.small).name, note: '' });
     if (await ollama()) return;
-    const adapter = await navigator.gpu?.requestAdapter?.({ powerPreference: 'high-performance' }).catch(() => null);
-    if (!adapter || ((adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter) && !store.get('aiForce', false))) return set({ state: 'unsupported', note: 'This browser cannot run an AI model. Chrome or Edge on a computer usually can.' });
-    const lib = await import('./vendor/web-llm.js');
-    const kind = adapter.features.has('shader-f16') ? 'q4f16_1' : 'q4f32_1';
-    worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
-    const failed = new Promise((_, no) => { worker.onerror = () => no(new Error('worker')); });
-    engine = await Promise.race([failed, lib.CreateWebWorkerMLCEngine(worker, store.get('aiModel', null) ?? `${SIZES[size].base}-${kind}-MLC`, { initProgressCallback: (p) => { if (ai.state === 'loading') set({ progress: p.progress }); } })]);
-    if (ai.state !== 'loading') return;
+    const { Wllama, LoggerWithoutDebug } = await import('./vendor/wllama.js');
+    const w = new Wllama({ default: new URL('./vendor/wllama.wasm', import.meta.url).href }, { logger: LoggerWithoutDebug });
+    engine = w;
+    const m = SIZES[size] ?? SIZES.small;
+    await w.loadModelFromHF({ repo: m.repo, file: m.file }, { n_ctx: 3072, reasoning: false, progressCallback: ({ loaded, total }) => { if (engine === w && ai.state === 'loading') set({ progress: total ? loaded / total : 0 }); } });
+    if (engine !== w) return w.exit();
     set({ state: 'ready', progress: 1 });
   })().catch((e) => { console.warn(e); stopAi(); set({ state: 'failed', note: 'The model could not start on this computer. Answers still work without it.' }); }).finally(() => { starting = null; });
   return starting;
 }
-export function stopAi() { worker?.terminate(); worker = null; engine = null; set({ state: 'off', progress: 0 }); }
+export function stopAi() { engine?.exit?.().catch(() => {}); engine = null; set({ state: 'off', progress: 0 }); }
 
 export async function writeWith(system, user, onText, signal) {
   let out = '';
@@ -68,17 +67,18 @@ export async function writeWith(system, user, onText, signal) {
     }
     return clean();
   }
-  const e = engine;
-  const stop = () => e.interruptGenerate();
-  signal?.addEventListener('abort', stop);
-  // Weak graphics chips can take minutes. Give up instead of heating the computer for nothing.
-  const wait = store.get('aiWait', 75) * 1000;
-  let quit;
-  const slow = new Promise((_, no) => { quit = no; });
-  let clock = setTimeout(() => quit(new Error('slow')), wait);
-  const run = async () => {
-    for await (const c of await e.chat.completions.create({ messages, stream: true, temperature: 0.2, frequency_penalty: 0.3, max_tokens: 260, extra_body: { enable_thinking: false } })) { out += c.choices[0]?.delta?.content ?? ''; onText(clean()); clearTimeout(clock); clock = setTimeout(() => quit(new Error('slow')), wait / 3); }
-  };
-  try { await Promise.race([run(), slow]); } finally { clearTimeout(clock); signal?.removeEventListener('abort', stop); }
+  // Weak computers can take minutes. Give up instead of heating them for nothing.
+  const wait = store.get('aiWait', 90) * 1000, quit = new AbortController();
+  signal?.addEventListener('abort', () => quit.abort());
+  let slow = false;
+  const late = () => { slow = true; quit.abort(); };
+  let clock = setTimeout(late, wait);
+  try {
+    await engine.createChatCompletion({
+      messages, stream: true, temperature: 0.2, repeat_penalty: 1.1, max_tokens: 220, chat_template_kwargs: { enable_thinking: false }, abortSignal: quit.signal,
+      onData: (c) => { out += c.choices?.[0]?.delta?.content ?? ''; if (out) { clearTimeout(clock); clock = setTimeout(late, wait / 3); } onText(clean()); },
+    });
+  } catch (e) { if (!slow && !signal?.aborted) throw e; } finally { clearTimeout(clock); }
+  if (slow) throw new Error('slow');
   return clean();
 }

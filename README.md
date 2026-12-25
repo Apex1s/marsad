@@ -47,7 +47,7 @@ A cloudy or half-covered image gives no reading rather than a guess. ## The open
 | Where | Model | Job |
 |---|---|---|
 | GitHub Actions, on the processor | [NVIDIA Nemotron 3 Nano 4B](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF), NVIDIA Nemotron Open Model License | Writes the briefing twice a day |
-| Your browser, on the graphics chip | [Qwen3.5](https://huggingface.co/Qwen), Apache 2.0, through [WebLLM](https://github.com/mlc-ai/web-llm) | Phrases the assistant's answers |
+| Your browser, on the graphics chip or the processor | [Qwen3.5 0.8B](https://huggingface.co/Qwen), Apache 2.0, or Nemotron on strong computers, through [wllama](https://github.com/ngxson/wllama) | Phrases the assistant's answers |
 | Local version only, optional | Any model in [Ollama](https://ollama.com), Nemotron first | Same, in place of the browser model |
 
 Models only rephrase facts Marsad has found. Sentences with numbers or names that are not in the sources are removed, and the sources stay one tap away. Without a model, every answer still works.
@@ -69,6 +69,6 @@ To add a place, add a line to `data/trackers.json`. To add a news outlet, add a 
 
 Copernicus Sentinel-1 and Sentinel-2, through [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) · [Sentinel-2 cloudless](https://s2maps.eu) by EOX, contains modified Copernicus Sentinel data 2016, CC BY 4.0 · ESA WorldCover, CC BY 4.0 · NASA GIBS and EONET · USGS · [IMF PortWatch](https://portwatch.imf.org) · [CelesTrak](https://celestrak.org) · © OpenStreetMap contributors, ODbL. · NOAA · GDACS · World Bank · US EIA and IMF prices through FRED · [Open-Meteo](https://open-meteo.com) · [Exchange Rate API](https://www.exchangerate-api.com) · CoinGecko · The Space Devs · Wikipedia. Only headlines and links are kept, the articles stay with their publishers. The outlets are listed in `scripts/sources.mjs`. Each source keeps its own terms.
 
-Bundled: MapLibre GL JS (BSD-3-Clause), WebLLM (Apache 2.0), satellite.js (MIT), Archivo (OFL 1.1). Licences are in `web/vendor/`.
+Bundled: MapLibre GL JS (BSD-3-Clause), wllama and llama.cpp (MIT), satellite.js (MIT), Archivo (OFL 1.1). Licences are in `web/vendor/`.
 
 Marsad's own code is under the [MIT licence](LICENSE).
