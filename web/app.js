@@ -15,7 +15,7 @@ const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const today = () => isoDay(Date.now());
 const S = {
   places: [], state: { trackers: {}, events: [] }, world: {}, news: null, countries: null, brief: null, words: store.get('words', []),
-  newsFilter: { q: '', topic: 'all', where: '', lang: 'all', sort: 'top' }, conv: store.get('conv', { n: 100, from: 'EUR', to: 'MAD' }), versus: store.get('versus', ''), tab: 'today', find: '', only: 'all', open: new Set(['shipping', 'fertilizer']),
+  newsFilter: { q: '', topic: 'all', where: '', lang: 'all', sort: 'top' }, conv: store.get('conv', { n: 100, from: 'EUR', to: 'MAD' }), versus: store.get('versus', ''), briefFr: store.get('briefFr', false), tab: 'today', find: '', only: 'all', open: new Set(['shipping', 'fertilizer']),
   mine: store.get('mine', []), watch: new Set(store.get('watch', [])), questions: store.get('questions', []),
   off: new Set(store.get('off', [])), base: 'mosaic', layers: { names: true }, flat: store.get('flat', false), run: 0, pick: null, group: 'none',
 };
@@ -169,7 +169,6 @@ const VIEWS = {
       <div class="chips">${[['none', 'Newest'], ['place', 'By place'], ['measure', 'By measure']].map(([k, l]) => `<button data-by="${k}" aria-pressed="${S.group === k}">${l}</button>`).join('')}</div>` : ''}
       ${by.map(([k, l]) => `${k ? `<h3 style="margin-top:16px">${esc(k)}</h3>` : ''}${l.map((x) => `<button class="row" data-question="${x.id}"><b>${esc(x.headline)}</b><span class="soft when">${shortDate(x.asked)}</span><span class="soft">${esc(x.text)}</span></button>`).join('')}`).join('') || ''}
       ${list.length ? '<div class="btns" style="margin-top:16px"><button class="btn" data-do="forget">Clear all questions</button></div>' : `<p class="empty">${S.questions.length ? 'No question matches.' : 'Comparisons you run are kept here, on this device only.'}</p>`}
-      <h2 class="sec">Assistant</h2><div id="aiMine">${chat.aiHtml()}</div>
       <h2 class="sec">Take it with you</h2><p class="small">Free feeds that update by themselves:</p><ul class="small"><li><a href="${LIVE}alerts.xml" target="_blank" rel="noopener">Alerts</a>, for any news reader app</li><li><a href="${LIVE}launches.ics">Rocket launches</a>, for your calendar</li><li>Open data: <a href="${LIVE}news.json" target="_blank" rel="noopener">news</a>, <a href="${LIVE}state.json" target="_blank" rel="noopener">readings</a>, <a href="${LIVE}world.json" target="_blank" rel="noopener">markets and alerts</a></li></ul>
       <p class="soft small">On a phone, use “Add to home screen” to install Marsad like an app.</p>`;
   },
@@ -500,8 +499,8 @@ function helpDialog() {
   const d = $('#dialog');
   d.innerHTML = `<h2>How Marsad works</h2>
     <p>Marsad compares free images from the European Sentinel satellites. Colour images show about 10 metres per pixel and need a clear sky. Radar works at night and through cloud.</p>
-    <p><b>The assistant</b> understands English and French. It first finds the facts in the sources below and shows them with links. An open language model, running on your own computer, can then put them into sentences. Sentences with names or numbers that are not in the sources are removed.</p>
-    <p><b>News</b> comes from ${S.news?.sources.length ?? 'many'} outlets. Headlines about the same event are grouped, and ranked by how many outlets and countries carry them. The daily briefing is written by NVIDIA Nemotron, an open model, and checked line by line.</p>
+    <p><b>The assistant</b> understands English and French. It finds the answer in the sources below and links them. It does not guess: when the sources have nothing, it says so.</p>
+    <p><b>News</b> comes from ${S.news?.sources.length ?? 'many'} outlets. Headlines about the same event are grouped, and ranked by how many outlets and countries carry them. The sentences about them are written by NVIDIA Nemotron and translated by Qwen, two open models, from the outlets’ own words. Each one is checked for names, numbers, tense and causes, then confirmed in a second pass. Lines that fail are dropped. A mistake can still slip through, so the sources are always one tap away.</p>
     <p><b>What is here:</b> right-click the map, or press the Here button and pick a spot.</p>
     <h3>What each measure can and cannot tell you</h3>
     <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(limits(k))}</li>`).join('')}</ul>
@@ -515,7 +514,7 @@ function helpDialog() {
 // ---------- Events ----------
 const DO = {
   alerts() { S.moreAlerts = !S.moreAlerts; render(); }, moreNews() { S.newsMore = (S.newsMore ?? 30) + 40; render(); }, chat: () => chat.open(),
-  aiOff() { store.set('ai', 'off'); chat.stopAi(); chat.showAi(); }, swap() { [S.conv.from, S.conv.to] = [S.conv.to, S.conv.from]; store.set('conv', S.conv); render(); },
+  swap() { [S.conv.from, S.conv.to] = [S.conv.to, S.conv.from]; store.set('conv', S.conv); render(); },
   here() { pickOnMap((at) => sv.openSpot({ lat: at.lat, lon: at.lng })); },
   spotCompare() { const o = S.spot; drawPlan({ text: `Compare ${o.name}`, method: 'change', before: addDays(today(), -365), after: today(), options: [o], search: '' }); }, spotKeep() { addDialog({ ...S.spot }); },
   fresh() { $('#fresh').hidden = true; S.newsFilter = { ...S.newsFilter, q: '', topic: 'all', where: '', sort: 'new' }; go('news'); render(); },
@@ -561,12 +560,12 @@ document.addEventListener('click', (e) => {
   else if (d.view) { $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b)); d.view === 'play' ? drawFilm() : showReading(historyOf(S.current).length - 1); }
   else if (d.back) { const f = $('#plan'); f.before.value = addDays(f.after.value || today(), -d.back); }
   else if (d.hint) { $('#q').value = d.hint; hideHints(); $('#q').value = ''; chat.say(d.hint); }
+  else if (d.brief) { S.briefFr = d.brief === 'fr'; store.set('briefFr', S.briefFr); render(); }
   else if (d.story) sv.openStory(d.story);
   else if (d.topic) { S.newsFilter.topic = d.topic; S.newsMore = 30; render(); }
   else if (d.country) sv.openCountry(d.country);
   else if (d.market) sv.openMarket(d.market);
   else if (d.unword) { S.words = S.words.filter((w) => w !== d.unword); store.set('words', S.words); render(); }
-  else if (d.ai) { store.set('ai', 'on'); store.set('aiSize', d.ai); chat.startAi(d.ai); }
   else if (d.by) { S.group = d.by; render(); }
   else if (d.question) drawResult(S.questions.find((q) => q.id === +d.question));
   else if (d.askfor != null) chat.say(d.askfor);

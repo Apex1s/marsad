@@ -1,17 +1,19 @@
-// The assistant: finds the right service for a question, answers with sourced facts at once,
-// then lets the open model phrase them when it is ready. English and French.
-import { $, esc, safeUrl, shortDate, store } from './ui.js';
+// The assistant: finds the right service for a question and answers at once with sourced facts, in English or French.
+// Sentences about the news were written by open models in the job, and checked there. Nothing is improvised here.
+import { $, esc, safeUrl, shortDate } from './ui.js';
 import * as sv from './services.js';
 import { plain, readQuestion, matchPlaces } from '../core/ask.js';
 import { searchStories, weight } from '../core/stories.js';
 import { findCountries } from '../core/names.js';
-import { supported } from '../core/check.js';
-import { numbersAgree } from '../core/report.js';
 import { METHODS, format } from '../core/measure.js';
-import { ai, startAi, stopAi, mayAutoStart, writeWith, onAi, SIZES } from './ai.js';
 
-let c, busy = 0, abort;
-export const connect = (context) => { c = context; onAi(showAi); };
+let c, busy = 0;
+export const connect = (context) => { c = context; };
+// The checked sentences of these stories, in the reader's language.
+function told(list, fr, most = 4) {
+  const l = list.filter((s) => sv.lineOf(s, fr)).slice(0, most);
+  return l.length ? { lines: l.map((s) => ({ id: s.id, text: sv.lineOf(s, fr) })), by: fr ? `Phrases de ${c.S.news.writer}, traduites par ${c.S.news.translator}, des modèles ouverts. Vérification automatique : touchez une phrase pour lire ses sources.` : `Sentences by ${c.S.news.writer}, an open model. Checked automatically: tap a sentence to read its sources.` } : {};
+}
 export const isFrench = (t) => /[àâçéèêëîïôùûœ]/i.test(t) || /\b(le|la|les|des|du|est|quel\w*|combien|meteo|prix|cours|depuis|au|aux|pourquoi|comment|bonjour|quoi|sur|dans|demain|aujourd)\b/i.test(plain(t));
 const CODES = { dollar: 'USD', dollars: 'USD', euro: 'EUR', euros: 'EUR', dirham: 'MAD', dirhams: 'MAD', dh: 'MAD', dhs: 'MAD', pound: 'GBP', pounds: 'GBP', livres: 'GBP', yen: 'JPY', yuan: 'CNY', $: 'USD', '€': 'EUR', '£': 'GBP' };
 const code = (s) => { const u = s?.trim(); const x = CODES[plain(u ?? '')] ?? u?.toUpperCase(); return c.S.world.fx?.rates[x] ? x : null; };
@@ -106,13 +108,12 @@ async function reply(text) {
   const spot = matchPlaces(text, c.all())[0];
   if (spot && !/\b(news|actualite\w*)\b/.test(q)) {
     const s = c.statusOf(spot), st = sv.stories().filter((x) => x.spots.includes(spot.id)).slice(0, 4), h = METHODS[spot.method];
-    const facts = [s.now ? `${spot.name}: ${h.label} ${format(spot.method, s.now.value)} on ${shortDate(s.now.date)}${s.typical != null ? `, usually ${format(spot.method, s.typical)}` : ''}. ${h.says}.` : `${spot.name}: no satellite reading yet.`, spot.note, ...st.map((x) => x.title)].filter(Boolean);
-    return { text: s.now ? L(`${spot.name}: ${h.label.toLowerCase()} ${format(spot.method, s.now.value)} on ${shortDate(s.now.date)}${s.typical != null ? `, usually ${format(spot.method, s.typical)}` : ''}.`, `${spot.name} : ${format(spot.method, s.now.value)} le ${new Date(s.now.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} (${h.label.toLowerCase()})${s.typical != null ? `, d’habitude ${format(spot.method, s.typical)}` : ''}.`) : facts[0], html: `<div class="btns"><button class="btn main" data-place="${esc(spot.id)}">${L('Open it', 'Ouvrir')}</button></div>${st.map(sv.storyRow).join('')}`, facts: st.length ? facts : null, sources: st.map(fromStory), next: [L(`Has ${spot.name} changed since last year?`, `${spot.name} a-t-il changé depuis 1 an ?`), L(`Weather at ${spot.name}`, `Météo à ${spot.name}`)] };
+    return { text: s.now ? L(`${spot.name}: ${h.label.toLowerCase()} ${format(spot.method, s.now.value)} on ${shortDate(s.now.date)}${s.typical != null ? `, usually ${format(spot.method, s.typical)}` : ''}.`, `${spot.name} : ${format(spot.method, s.now.value)} le ${new Date(s.now.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} (${h.label.toLowerCase()})${s.typical != null ? `, d’habitude ${format(spot.method, s.typical)}` : ''}.`) : L(`${spot.name}: no satellite reading yet.`, `${spot.name} : pas encore de mesure satellite.`), html: `<div class="btns"><button class="btn main" data-place="${esc(spot.id)}">${L('Open it', 'Ouvrir')}</button></div>${st.map(sv.storyRow).join('')}`, sources: st.map(fromStory), next: [L(`Has ${spot.name} changed since last year?`, `${spot.name} a-t-il changé depuis 1 an ?`), L(`Weather at ${spot.name}`, `Météo à ${spot.name}`)] };
   }
   // The day in brief
   if (/\b(briefing|brief|what s new|what is new|top stories|main news|quoi de neuf|resume du jour|a la une)\b/.test(q) && !lands.length && q.split(' ').length < 9) {
     const st = sv.topStories(6);
-    return { text: L('The most covered stories right now:', 'Les sujets les plus couverts en ce moment :'), html: st.map(sv.storyRow).join(''), facts: st.map((s) => s.title), sources: st.map(fromStory) };
+    return { text: L('The most covered stories right now:', 'Les sujets les plus couverts en ce moment :'), ...told(st, fr, 6), html: st.filter((s) => !sv.lineOf(s, fr)).map(sv.storyRow).join(''), sources: st.map(fromStory) };
   }
   // News
   const st = searchStories(sv.stories(), text, { limit: 6 });
@@ -120,7 +121,11 @@ async function reply(text) {
   if (st.length && !about) {
     const only = lands.length === 1 && c.S.countries?.list[lands[0]];
     const outlets = new Set(st.flatMap((s) => s.by.map((b) => b.site))).size;
-    return { kind: 'news', text: L(`${st.length} recent ${st.length === 1 ? 'story' : 'stories'} from ${outlets} ${outlets === 1 ? 'outlet' : 'outlets'}. Most covered: ${[...st].sort((a, b) => weight(b) - weight(a))[0].title}`, `${st.length} sujet${st.length > 1 ? 's' : ''} récent${st.length > 1 ? 's' : ''} dans ${outlets} média${outlets > 1 ? 's' : ''}. Le plus couvert : ${[...st].sort((a, b) => weight(b) - weight(a))[0].title}`), html: st.map(sv.storyRow).join('') + (only ? `<div class="btns" style="margin-top:8px"><button class="btn" data-country="${lands[0]}">${esc(only.name)}: ${L('profile', 'profil')}</button></div>` : ''), facts: st.flatMap((s) => s.by.slice(0, 3).map((b) => b.title)).filter((t, i, l) => l.indexOf(t) === i).slice(0, 12), sources: st.map(fromStory) };
+    const t = told(st, fr), rest = st.filter((s) => !t.lines?.some((l) => l.id === s.id)), top = [...st].sort((a, b) => weight(b) - weight(a))[0];
+    return {
+      kind: 'news', ...t, text: t.lines ? L(`From ${outlets} ${outlets === 1 ? 'outlet' : 'outlets'} I read:`, `D’après ${outlets} média${outlets > 1 ? 's' : ''} que je lis :`) : L(`${st.length} recent ${st.length === 1 ? 'story' : 'stories'} from ${outlets} ${outlets === 1 ? 'outlet' : 'outlets'}. Most covered: ${top.title}`, `${st.length} sujet${st.length > 1 ? 's' : ''} récent${st.length > 1 ? 's' : ''} dans ${outlets} média${outlets > 1 ? 's' : ''}. Le plus couvert : ${top.title}`),
+      html: (rest.length ? `${t.lines ? `<h4>${L('Also', 'Aussi')}</h4>` : ''}${rest.map(sv.storyRow).join('')}` : '') + (only ? `<div class="btns" style="margin-top:8px"><button class="btn" data-country="${lands[0]}">${esc(only.name)}: ${L('profile', 'profil')}</button></div>` : ''), sources: st.map(fromStory),
+    };
   }
   // Asked for news, and there is none: say so instead of answering something else.
   if (/\b(news|latest|headlines?|actualites?|nouvelles|happen\w*|passe)\b/.test(q)) return { text: L('No recent story on that from the outlets I read. Follow the word in Mine and it will show on Today when one appears.', 'Aucun article récent là-dessus dans les médias que je lis. Suivez ce mot dans Mine : il apparaîtra sur Today dès qu’un article sort.'), sources: [], next: [L('What’s new?', 'Quoi de neuf ?')] };
@@ -141,14 +146,14 @@ export function open() {
   const { S } = c;
   S.chat ??= [];
   const intro = `<p>Ask about the news, a country, a price, the weather or any place on Earth. En français aussi.</p><div class="chips">${['What’s new?', 'Latest on phosphate', 'Weather in Casablanca', 'Price of oil', '100 EUR to MAD', 'Ships a day in Hormuz', 'Inflation in Morocco', 'Has Jorf Lasfar changed since last year?'].map((t) => `<button data-hint="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
-  c.openSheet('Assistant', 'Answers from the sources in Marsad', `<div id="chat" aria-live="polite">${S.chat.length ? S.chat.map(turn).join('') : intro}</div><div id="aiBox"></div>`, `<form id="follow"><label class="sr" for="fq">Your question</label><input id="fq" maxlength="300" autocomplete="off" placeholder="Ask a follow-up"><button class="btn main">Send</button></form>`);
+  c.openSheet('Assistant', 'Answers from the sources in Marsad', `<div id="chat" aria-live="polite">${S.chat.length ? S.chat.map(turn).join('') : intro}</div>`, `<form id="follow"><label class="sr" for="fq">Your question</label><input id="fq" maxlength="300" autocomplete="off" placeholder="Ask a follow-up"><button class="btn main">Send</button></form>`);
   c.S.inChat = true;
-  showAi(); scroll();
+  scroll();
   if (matchMedia('(hover: hover)').matches) $('#fq')?.focus({ preventScroll: true });
 }
 const turn = (t) => `<article class="turn" data-turn="${t.id}"><p class="mine">${esc(t.q)}</p>${t.a ? body(t.a) : `<p class="soft wait">${isFrench(t.q) ? 'Je cherche' : 'Looking it up'}</p>`}</article>`;
 function body(a) {
-  return `<div class="said">${a.ai ? `<p>${esc(a.ai).replace(/\n+/g, '</p><p>')}</p>` : `<p>${esc(a.text)}</p>`}</div>${a.aiBy ? `<p class="soft small">${esc(a.aiBy)}</p>` : ''}${a.html ?? ''}${a.note ? `<p class="soft small">${esc(a.note)}</p>` : ''}
+  return `<div class="said"><p>${esc(a.text)}</p>${(a.lines ?? []).map((l) => `<button class="bline" data-story="${esc(l.id)}">${esc(l.text)}</button>`).join('')}</div>${a.by ? `<p class="soft small">${esc(a.by)}</p>` : ''}${a.html ?? ''}${a.note ? `<p class="soft small">${esc(a.note)}</p>` : ''}
     ${a.sources?.length ? `<details class="small"><summary>${a.sources.length === 1 ? 'Source' : `${a.sources.length} sources`}</summary>${a.sources.map((s) => `<a class="ref" href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join('')}</details>` : ''}
     ${a.next?.length ? `<div class="chips">${a.next.map((t) => `<button data-hint="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}`;
 }
@@ -159,7 +164,6 @@ export async function say(text) {
   text = text.trim();
   if (!text) return;
   const { S } = c;
-  abort?.abort();
   let full = text;
   // “And in Safi?” repeats the previous kind of question for the new place.
   const more = /^(?:and|et|what about|how about|and what about)\s+(?:in |at |for |a |à |au |en |pour )?(.{2,60}?)\??$/i.exec(text);
@@ -173,44 +177,4 @@ export async function say(text) {
   S.lastKind = t.a.kind ?? null;
   redraw(t);
   scroll();
-  if (t.a.facts?.length) {
-    if (ai.state === 'ready') await phrase(t);
-    else if (await mayAutoStart()) { startAi().then(() => { if (ai.state === 'ready' && S.chat.at(-1) === t) phrase(t); }); }
-  }
 }
-async function phrase(t) {
-  const fr = isFrench(t.q), a = t.a, facts = a.facts.map((f, i) => `${i + 1}. ${f}`).join('\n');
-  const mine = (abort = new AbortController());
-  const label = fr ? `Rédigé par ${ai.name}, un modèle ouvert, à partir des sources ci-dessous.` : `Written by ${ai.name}, an open model, from the sources below.`;
-  try {
-    const out = await writeWith(
-      `You answer questions from a numbered list of recent headlines and facts. Use only that list. Do not add names, numbers, dates, causes or opinions that are not in it. If the list does not answer the question, say so. Answer in ${fr ? 'French' : 'English'}, in two to four short plain sentences, without lists or headings.`,
-      `Facts:\n${facts}\n\nQuestion: ${t.q}`,
-      (x) => { a.ai = x; a.aiBy = fr ? `${ai.name} écrit` : `${ai.name} is writing`; redraw(t); }, mine.signal);
-    if (mine.signal.aborted) { delete a.ai; delete a.aiBy; return redraw(t); }
-    const { text, removed } = vet(out, facts, fr);
-    if (text) { a.ai = text; a.aiBy = `${label}${removed ? (fr ? ' Des phrases non vérifiables ont été retirées.' : ' Sentences it could not support were removed.') : ''}`; } else { delete a.ai; a.aiBy = fr ? 'Le modèle a ajouté des éléments absents des sources, son texte a été refusé.' : 'The model added things that are not in the sources, so its text was refused.'; }
-  } catch (e) {
-    console.warn(e); delete a.ai; delete a.aiBy;
-    if (e.message === 'slow') { stopAi(); store.set('ai', 'off'); ai.note = 'The open model is too slow on this device, so it was switched off. Answers still work without it.'; showAi(); }
-  }
-  redraw(t);
-}
-// Keeps only sentences whose numbers and names are in the facts.
-export function vet(out, facts, fr) {
-  const plainOut = out.replace(/\s*[[(]\d+(?:\s*,\s*\d+)*[\])]/g, '').replace(/[*_#`]/g, '').trim();
-  const parts = plainOut.match(/[^.!?\n]+(?:[.!?](?=\s|$)|\.(?=\S)[^.!?\n]*)*[.!?]?/g)?.map((s) => s.trim()).filter((s) => s.length > 2) ?? [];
-  const bare = facts.replace(/^\d+\. /gm, '');
-  const ok = parts.filter((s) => (fr ? numbersAgree(s, bare) : supported(s, bare)));
-  return { text: ok.length >= Math.max(1, parts.length / 2) ? ok.join(' ') : '', removed: parts.length - ok.length };
-}
-
-// ---------- Model status ----------
-export function aiHtml() {
-  if (ai.state === 'ready') return `<p class="soft small">${esc(ai.name)} is running on this computer. <button class="link" data-do="aiOff">Turn it off</button></p>`;
-  if (ai.state === 'loading') return `<div class="box small"><p>Getting the open model ${esc(ai.name)}, once. You can keep asking.</p><progress max="1" value="${ai.progress}" aria-label="Download"></progress><button class="link" data-do="aiOff">Stop, answer without it</button></div>`;
-  if (ai.note) return `<p class="soft small">${esc(ai.note)}</p>`;
-  return `<div class="box small"><p>Want answers written in full sentences? An open model can run on this device: free, private, one download.</p><div class="btns">${Object.entries(SIZES).map(([k, s]) => `<button class="btn" data-ai="${k}">${esc(s.label)}</button>`).join('')}</div></div>`;
-}
-export function showAi() { for (const el of [$('#aiBox'), $('#aiMine')]) if (el) el.innerHTML = aiHtml(); }
-export { startAi, stopAi, ai };

@@ -17,6 +17,7 @@ export function ago(d) {
 export const num = (v, digits) => (Math.abs(v) >= 1e12 ? `${(v / 1e12).toFixed(2)} trillion` : Math.abs(v) >= 1e9 ? `${(v / 1e9).toFixed(1)} billion` : Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)} million` : v.toLocaleString('en-GB', { maximumFractionDigits: digits ?? (Math.abs(v) < 10 ? 2 : Math.abs(v) < 1000 ? 1 : 0) }));
 export const coverage = (s) => (s.by.length === 1 ? `Only ${s.by[0].site}` : `${s.by.length} outlets${s.nations > 1 ? ` in ${s.nations} countries` : ''}`);
 export const stories = () => c.S.news?.stories ?? [];
+export const lineOf = (s, fr) => (fr ? s.fr : s.line);
 export const storyRow = (s) => `<button class="story" data-story="${esc(s.id)}"><b>${esc(s.title)}</b><span class="soft">${esc(coverage(s))}, ${ago(s.date)}</span></button>`;
 export const byWord = (w) => searchStories(stories(), w, { limit: 6 });
 
@@ -50,6 +51,7 @@ export function openStory(id) {
   const spots = s.spots.map(c.placeById).filter(Boolean);
   const near = searchStories(stories().filter((x) => x.id !== s.id), s.title, { limit: 4 });
   c.openSheet(s.title, `${esc(coverage(s))}, ${ago(s.date)}`, `
+    ${s.line ? `<div><p class="said">${esc(s.line)}</p>${s.fr ? `<p lang="fr" class="soft" style="margin-top:6px">${esc(s.fr)}</p>` : ''}<p class="soft small" style="margin-top:6px">Written by ${esc(c.S.news.writer)}${s.fr ? ` and translated by ${esc(c.S.news.translator)}` : ''}, open models, and checked automatically against the outlets below. Mistakes remain possible.</p></div>` : ''}
     ${spots.length ? `<div class="btns">${spots.map((p) => `<button class="btn main" data-place="${esc(p.id)}">See ${esc(p.name)} from space</button>`).join('')}</div>` : ''}
     <div><h3>${s.by.length > 1 ? 'How each outlet puts it' : 'Read it'}</h3>${s.by.map((b) => `<a class="news" href="${safeUrl(b.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(b.title)}</span><span class="soft">${esc(b.site)}, ${esc(nation(b.from))}, ${ago(b.date)}</span></a>`).join('')}</div>
     ${s.by.length === 1 ? '<p class="box small">One outlet only so far. Wait for a second source before relying on it.</p>' : ''}
@@ -207,12 +209,15 @@ export async function openSpot(at, name) {
 
 // ---------- Today ----------
 export function briefHtml() {
-  const b = c.S.brief;
-  if (!b || days(b.asof, Date.now()) > 3) return '';
-  const known = new Set(stories().map((s) => s.id));
-  return `<section class="sec"><h3>Briefing</h3>${b.sections.map((x) => `<h4>${esc(x.name)}</h4>${x.lines.map((l) => `<${known.has(l.id) ? `button data-story="${esc(l.id)}"` : 'p'} class="bline">${esc(l.text)}</${known.has(l.id) ? 'button' : 'p'}>`).join('')}`).join('')}
-    <p class="soft small" style="margin-top:8px">Written ${ago(b.asof)} by ${esc(b.model)}, an open model. Each line was checked against its sources, and ${b.dropped ? `${b.dropped} unsupported ${b.dropped === 1 ? 'line was' : 'lines were'} removed` : 'none had to be removed'}. Tap a line to see them.</p></section>`;
+  const b = c.S.brief, fr = c.S.briefFr, by = new Map(stories().map((s) => [s.id, s]));
+  if (!b?.sections || days(b.asof, Date.now()) > 3) return '';
+  const parts = b.sections.map((x) => [fr ? x.nom : x.name, (x.ids ?? []).map((id) => by.get(id)).filter((s) => s && lineOf(s, fr))]).filter(([, l]) => l.length);
+  if (!parts.length) return '';
+  return `<section class="sec" ${fr ? 'lang="fr"' : ''}><div class="split"><h3>${fr ? 'L’essentiel' : 'Briefing'}</h3><div class="seg"><button data-brief="en" aria-pressed="${!fr}">English</button><button data-brief="fr" aria-pressed="${!!fr}">Français</button></div></div>
+    ${parts.map(([name, l]) => `<h4>${esc(name)}</h4>${l.map((s) => `<button class="bline" data-story="${esc(s.id)}">${esc(lineOf(s, fr))}</button>`).join('')}`).join('')}
+    <p class="soft small" style="margin-top:8px">${fr ? `Rédigé ${agoFr(b.asof)} par ${esc(c.S.news.writer)} et traduit par ${esc(c.S.news.translator)}, des modèles ouverts, puis vérifié automatiquement ligne par ligne. Touchez une ligne pour voir ses sources.` : `Written ${ago(b.asof)} by ${esc(c.S.news.writer)}, an open model, and checked automatically line by line. Tap a line to see its sources.`}</p></section>`;
 }
+const agoFr = (d) => { const m = Math.round((Date.now() - new Date(d)) / 6e4); return m < 60 ? `il y a ${Math.max(1, m)} min` : `il y a ${Math.round(m / 60)} h`; };
 export function topStories(n) { return stories().filter((s) => !s.topics.includes('sport')).sort((a, b) => weight(b) - weight(a)).slice(0, n); }
 // Dots for the news map: one per country, sized by its number of stories.
 export function newsDots() {

@@ -1,11 +1,11 @@
 // Refreshes the data. Usage: node scripts/daily.mjs [output folder]
-// MODE=quick skips the satellite readings. BRIEF=1 also writes the briefing with the model served at LLM_URL.
+// MODE=quick skips the satellite readings. WRITE=1 also writes story lines with open models, which needs Docker.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { updateHistory, judge, METHODS } from '../core/measure.js';
 import { isoDay } from '../core/geo.js';
 import { readNews } from './news.mjs';
-import { brief } from './brief.mjs';
+import { writeLines, briefing } from './write.mjs';
 import { publish } from './publish.mjs';
 import * as world from './world.mjs';
 
@@ -106,9 +106,12 @@ if (!known || (Date.now() - new Date(known.asof)) / 864e5 > 6) {
   try { await save('countries.json', { asof: now(), facts: world.FACTS.map(([key, , label, unit]) => ({ key, label, unit })), list: await world.countries() }); console.log('countries: ok'); } catch (e) { console.log(`countries: kept old copy, ${e.message}`); }
 }
 
-// 4. The written briefing: only when the job has started the model.
-if (process.env.BRIEF === '1' && news && texts.size) {
-  try { await save('brief.json', await brief({ news, texts, state, places: trackers })); console.log('brief: ok'); } catch (e) { console.log(`brief: kept old copy, ${e.message}`); }
+// 4. The written lines and the briefing. Lines already written are carried over even when the models are off.
+if (news && news !== oldNews) {
+  try { await writeLines(news, texts, oldNews, process.env.WRITE === '1' ? (quick ? 14 : 45) : 0); } catch (e) { console.log(`lines: ${e.message}`); }
+  await save('news.json', news);
+  const b = briefing(news);
+  if (b.sections.length) await save('brief.json', b);
 }
 await publish({ out, trackers, state, data });
 console.log('Done');

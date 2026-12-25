@@ -10,7 +10,7 @@ import { readQuestion } from '../core/ask.js';
 import { readFeed } from '../scripts/rss.mjs';
 import { groupStories, searchStories } from '../core/stories.js';
 import { findCountries } from '../core/names.js';
-import { supported, copies } from '../core/check.js';
+import { supported, copies, sameFigures } from '../core/check.js';
 import { numbersAgree, writeAnswer } from '../core/report.js';
 
 const places = JSON.parse(fs.readFileSync(new URL('../data/trackers.json', import.meta.url)));
@@ -181,4 +181,11 @@ test('sentences from a model need support in the source', () => {
   assert.ok(supported("Trump is to sign a bill restricting China's access to AI chips.", bill));
   assert.ok(!supported('Copper prices slide, creating a $332 billion mining investment gap.', 'Copper faces a $332 billion mining investment gap even as prices slide'));
   assert.ok(copies('one two three four five six seven eight nine ten eleven twelve thirteen', 'zero one two three four five six seven eight nine ten eleven twelve thirteen'));
+});
+
+test('a translation keeps every number', () => {
+  assert.ok(sameFigures('At least 27 people died and six were hurt', 'Au moins 27 personnes sont mortes et 6 ont été blessées'));
+  assert.ok(sameFigures('A $1.5 billion deal for 1,200 trucks', 'Un accord de 1,5 milliard de dollars pour 1 200 camions'));
+  assert.ok(!sameFigures('At least 27 people died', 'Au moins 72 personnes sont mortes'));
+  assert.ok(!sameFigures('Talks resume', 'Les discussions reprennent le 5 janvier'));
 });

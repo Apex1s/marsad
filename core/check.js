@@ -33,3 +33,12 @@ export function copies(sentence, source, run = 12) {
   for (let i = 0; i + run <= a.length; i++) if (b.includes(` ${a.slice(i, i + run).join(' ')} `)) return true;
   return false;
 }
+// A translation must carry the same numbers, both ways. Words for small numbers count in both languages.
+const FR = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, douzaine: 12, cent: 100 };
+export function sameFigures(english, french) {
+  const digits = (s) => (s.replace(/(\d)[,.\s\u202f\u00a0](?=\d{3}(?!\d))/g, '$1').replace(/(\d),(?=\d)/g, '$1.').match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  const a = digits(english), b = digits(french);
+  const spoken = (s, book) => fold(s).split(/[^a-z]+/).map((w) => book[w]).filter(Boolean);
+  const all = [...a, ...spoken(english, NUM)], tous = [...b, ...spoken(french, FR)];
+  return a.every((n) => tous.includes(n)) && b.every((n) => all.includes(n));
+}

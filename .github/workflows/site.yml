@@ -28,6 +28,7 @@ jobs:
       actions: write    # keeps the schedules switched on
     env:
       MODE: ${{ inputs.mode || 'full' }}
+      WRITE: '1'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -44,17 +45,12 @@ jobs:
             git fetch --depth=1 origin data
             for f in state news world countries brief; do git show "FETCH_HEAD:$f.json" > "data/$f.json" 2>/dev/null || rm -f "data/$f.json"; done
           fi
-      - name: Keep the open model between runs
-        if: env.MODE == 'full'
+      - name: Keep the open models between runs
         uses: actions/cache@v4
         with:
           path: ~/llm
-          key: nemotron-3-nano-4b-q4-1
-      - name: Start NVIDIA Nemotron
-        if: env.MODE == 'full'
-        continue-on-error: true
-        run: bash scripts/model.sh
-      - name: Collect
+          key: models-nemotron3nano4b-qwen35-4b
+      - name: Collect, then write with NVIDIA Nemotron and Qwen
         run: node scripts/daily.mjs
       - name: Keep the data
         run: |
