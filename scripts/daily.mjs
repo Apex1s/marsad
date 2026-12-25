@@ -20,6 +20,8 @@ const save = async (name, data) => {
 };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Raise this when the measuring rules change, so old and new readings are never mixed.
+const RULES = 2;
 async function readings(trackers, old) {
   const next = {};
   const queue = trackers.filter((t) => !only || only.includes(t.id));
@@ -28,7 +30,7 @@ async function readings(trackers, old) {
     for (let t; (t = queue.shift());) {
       const was = old.trackers?.[t.id];
       // Changing what a tracker measures or where starts a fresh history.
-      const key = [t.method, t.lat, t.lon, t.km].join();
+      const key = [RULES, t.method, t.lat, t.lon, t.km].join();
       const kept = was?.key === key ? was.history : [];
       try {
         const r = await updateHistory(t, kept, { today });
@@ -106,7 +108,7 @@ async function orbits() {
     const lines = (await (await get(`https://celestrak.org/NORAD/elements/gp.php?NAME=${name}&FORMAT=tle`)).text()).split(/\r?\n/).map((l) => l.trimEnd());
     for (let i = 0; i + 2 < lines.length; i += 3) {
       const title = lines[i].trim();
-      if (!/^(SENTINEL-[12][A-D]|LANDSAT [89])$/.test(title) || !lines[i + 1].startsWith('1 ')) continue;
+      if (!/^(SENTINEL-1[ACD]|SENTINEL-2[A-D]|LANDSAT [89])$/.test(title) || !lines[i + 1].startsWith('1 ')) continue;
       all.push({ name: title[0] + title.slice(1, -1).toLowerCase() + title.at(-1), l1: lines[i + 1], l2: lines[i + 2] });
     }
     await wait(1500);

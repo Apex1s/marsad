@@ -61,6 +61,11 @@ test('cloud is left out instead of counted as change', () => {
   assert.ok(Math.abs(i.clearShare - 0.7) < 1e-9);
   assert.equal(compareOptical(a, b, describeOptical(a, 1), i, 1).share, 0);
 });
+test('snowfall is not counted as change', () => {
+  const a = ground('2026-01-01');
+  const b = ground('2026-02-01', (s, paint) => paint(0, 0, 100, 40, { B03: 8000, B04: 8000, B08: 7500, B11: 1800, SCL: 11 }));
+  assert.equal(compareOptical(a, b, describeOptical(a, 1), describeOptical(b, 1), 1).share, 0);
+});
 test('measures water and flares', () => {
   const s = ground('2026-01-01', (_, paint) => { paint(0, 0, 50, 100, { B03: 1600, B04: 1300, B08: 1100, B11: 1050, SCL: 6 }); paint(70, 70, 2, 2, { B11: 7000, B12: 12000 }); });
   const d = describeOptical(s, 1);

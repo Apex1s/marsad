@@ -45,7 +45,9 @@ export function compareOptical(before, after, a, b, km) {
   const names = ['B03', 'B04', 'B08', 'B11'];
   const size = before.n * before.n;
   const both = [];
-  for (let i = 0; i < size; i++) if (a.clear[i] && b.clear[i] && !a.water[i] && !b.water[i]) both.push(i);
+  // Ground that is under snow on one date only is left out: snowfall is not a change on the ground.
+  const snow = (s, i) => s.bands.SCL[i] === 11;
+  for (let i = 0; i < size; i++) if (a.clear[i] && b.clear[i] && !a.water[i] && !b.water[i] && snow(before, i) === snow(after, i)) both.push(i);
   const mask = new Uint8Array(size);
   if (both.length < size * 0.02) return { mask, share: null, km2: null, compared: both.length / size };
   const o1 = offsetFor(before.date), o2 = offsetFor(after.date);
