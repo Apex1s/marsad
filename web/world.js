@@ -171,9 +171,9 @@ export async function holidaysHtml(code) {
 // ---------- Central bank rates, for the Markets tab ----------
 export function ratesHtml() {
   const l = W().rates ?? []; if (!l.length) return '';
-  const first = ['MAR', 'USA', 'EUR', 'GBR', 'CHN', 'JPN', 'IND', 'BRA', 'TUR'], moved = l.filter((r) => Date.now() - new Date(r.since) < 60 * 864e5 && r.was != null).map((r) => r.code);
-  const order = [...new Set([...moved, ...first, ...l.map((r) => r.code)])], shown = order.map((k) => l.find((r) => r.code === k)).filter(Boolean), n = c.S.moreRates ? 99 : 9;
-  return `<section class="sec"><h3>Central bank rates</h3><table><thead><tr><th>Country</th><th>Rate</th><th>Last change</th></tr></thead><tbody>${shown.slice(0, n).map((r) => `<tr><td>${esc(r.code === 'EUR' ? 'Euro area' : nation(r.code))}</td><td>${r.rate}%</td><td>${r.was == null ? '' : `<span class="${r.rate > r.was ? 'up' : 'down'}">${r.rate > r.was ? '▲' : '▼'} from ${r.was}%</span> `}${shortDate(r.since)}</td></tr>`).join('')}</tbody></table>${shown.length > 9 ? `<button class="btn" data-do="moreRates" style="margin-top:8px">${c.S.moreRates ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}<p class="soft small" style="margin-top:8px">Recent changes first. Source: ${src('Bank for International Settlements', 'https://data.bis.org/topics/CBPOL')}.</p></section>`;
+  const first = [...c.S.lands, 'MAR', 'USA', 'EUR', 'GBR', 'CHN', 'JPN'], moved = l.filter((r) => Date.now() - new Date(r.since) < 60 * 864e5 && r.was != null).map((r) => r.code);
+  const order = [...new Set([...first, ...moved, ...l.map((r) => r.code)])], shown = order.map((k) => l.find((r) => r.code === k)).filter(Boolean), n = c.S.moreRates ? 99 : 9;
+  return `<section class="sec"><h3>Central bank rates</h3><table><thead><tr><th>Country</th><th>Rate</th><th>Last change</th></tr></thead><tbody>${shown.slice(0, n).map((r) => `<tr><td>${esc(r.code === 'EUR' ? 'Euro area' : nation(r.code))}</td><td>${r.rate}%</td><td>${r.was == null ? '' : `<span class="${r.rate > r.was ? 'up' : 'down'}">${r.rate > r.was ? '▲' : '▼'} from ${r.was}%</span> `}${shortDate(r.since)}</td></tr>`).join('')}</tbody></table>${shown.length > 9 ? `<button class="btn" data-do="moreRates" style="margin-top:8px">${c.S.moreRates ? 'Show fewer' : `Show all ${shown.length}`}</button>` : ''}<p class="soft small" style="margin-top:8px">Yours and the largest first, then recent changes. Source: ${src('Bank for International Settlements', 'https://data.bis.org/topics/CBPOL')}.</p></section>`;
 }
 
 // ---------- Since your last visit ----------

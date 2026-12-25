@@ -222,7 +222,7 @@ function showTabMap() {
   if (was === 'live') { setBase(S.back ?? 'mosaic'); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes', 'hazards']) setLayer(l, false); }
   if (was === 'news' || was === 'world') { setLayer(was === 'news' ? 'newsdots' : 'signs', false); if (tab !== 'news' && tab !== 'world') watched(true); }
   if (tab === 'live') { S.back = S.base; setBase('night'); $('#world').click(); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes']) setLayer(l, true); render(); }
-  if (tab === 'news' || tab === 'world') { setLayer(tab === 'news' ? 'newsdots' : 'signs', true); watched(false); if (map.getZoom() > 4 && $('#sheet').hidden) $('#world').click(); }
+  if (tab === 'news' || tab === 'world') { setLayer(tab === 'news' ? 'newsdots' : 'signs', true); watched(false); if (map.getZoom() > 2.6 && $('#sheet').hidden) $('#world').click(); }
 }
 
 // On News and World the map shows countries instead of the watched places.

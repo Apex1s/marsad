@@ -8,7 +8,7 @@ export const isFight = (s) => FIGHT.test(fold(`${s.title} ${s.by.map((b) => b.ti
 const HOUR = 36e5, DAY = 864e5;
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const median = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
-export const KINDS = { fight: 'Fighting', news: 'News surge', disaster: 'Disaster', advice: 'Travel warning', web: 'Internet', health: 'Outbreak', money: 'Currency', rate: 'Interest rate', law: 'New law', vote: 'Election', space: 'Satellite', ships: 'Ships', price: 'Price' };
+export const KINDS = { fight: 'Fighting', news: 'News', disaster: 'Disaster', advice: 'Travel warning', web: 'Internet', health: 'Outbreak', money: 'Currency', rate: 'Interest rate', law: 'New law', vote: 'Election', space: 'Satellite', ships: 'Ships', price: 'Price' };
 
 // How often each country is in the news today, kept from day to day to know what is usual for it.
 export function countNews(stories, now = Date.now()) {

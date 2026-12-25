@@ -7,6 +7,8 @@ Marsad (Arabic for *observatory*) groups headlines by story, follows markets and
 
 ![Today: the places that need a look, beside the globe](docs/today.jpg)
 
+![Morocco: travel advice, key figures, trade, ports and laws](docs/country.jpg)
+
 ![Jorf Lasfar a year apart, with what changed marked in blue](docs/compare.jpg)
 
 ## Run it locally
