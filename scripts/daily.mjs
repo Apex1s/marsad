@@ -48,7 +48,9 @@ async function readings(trackers, old) {
 }
 
 function events(trackers, state, old) {
-  const list = (old.events ?? []).filter((e) => (Date.now() - new Date(e.date)) / 864e5 < 45);
+  // An alert stays only while the reading behind it still stands.
+  const stands = (e) => state[e.id]?.history.some((h) => h.date === e.date && h.value === e.value);
+  const list = (old.events ?? []).filter((e) => (Date.now() - new Date(e.date)) / 864e5 < 45 && stands(e));
   for (const t of trackers) {
     const j = judge(t.method, state[t.id]?.history);
     if (j.state !== 'up' && j.state !== 'down') continue;

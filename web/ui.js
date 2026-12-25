@@ -21,21 +21,23 @@ export function download(name, content, type) {
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-// History chart: one line, readable axis labels, latest point marked.
-export function lineChart(rows, fmt, typical) {
+// History chart. Each point can be chosen, which shows that day's image.
+export function lineChart(rows, fmt, typical, pick) {
   if (rows.length < 2) return '';
-  const W = 420, H = 150, L = 4, R = 4, T = 14, B = 22;
-  const t0 = +new Date(rows[0].date), t1 = +new Date(rows[rows.length - 1].date) || t0 + 1;
-  const top = Math.max(...rows.map((r) => r.value), typical ?? 0) * 1.08 || 1;
+  const W = 420, H = 156, L = 6, R = 6, T = 18, B = 24;
+  const t0 = +new Date(rows[0].date), t1 = +new Date(rows[rows.length - 1].date);
+  const high = Math.max(...rows.map((r) => r.value), typical ?? 0);
+  const top = high * 1.08 || 1;
   const x = (d) => L + ((+new Date(d) - t0) / (t1 - t0 || 1)) * (W - L - R);
   const y = (v) => T + (1 - v / top) * (H - T - B);
-  const pts = rows.map((r) => `${x(r.date).toFixed(1)},${y(r.value).toFixed(1)}`);
   const end = rows[rows.length - 1];
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${rows.length} readings from ${shortDate(rows[0].date)} to ${shortDate(end.date)}, latest ${esc(fmt(end.value))}">
-    <line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="#c9c7dc"/>
-    <text x="${L}" y="${T - 3}">${esc(fmt(top / 1.08))}</text>
-    ${typical != null ? `<line x1="${L}" x2="${W - R}" y1="${y(typical)}" y2="${y(typical)}" stroke="#8f8cab" stroke-dasharray="3 4"/><text x="${W - R}" y="${y(typical) - 5}" text-anchor="end">typical ${esc(fmt(typical))}</text>` : ''}
-    <polyline points="${pts.join(' ')}" fill="none" stroke="#5a4bdc" stroke-width="2.2" stroke-linejoin="round"/>
-    ${rows.map((r) => `<circle cx="${x(r.date).toFixed(1)}" cy="${y(r.value).toFixed(1)}" r="${r === end ? 5 : 3}" fill="${r === end ? '#5a4bdc' : '#fff'}" stroke="#5a4bdc" stroke-width="1.6"><title>${shortDate(r.date)}: ${esc(fmt(r.value))}</title></circle>`).join('')}
-    <text x="${L}" y="${H - 4}">${shortDate(rows[0].date)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${shortDate(end.date)}</text></svg>`;
+  const dots = rows.map((r) => `<circle class="${r === end ? 'end' : ''}" cx="${x(r.date).toFixed(1)}" cy="${y(r.value).toFixed(1)}" r="${r === end ? 5 : 3}" stroke-width="1.6"/>`).join('');
+  const hits = pick ? rows.map((r, i) => `<circle class="hit" role="button" tabindex="0" data-point="${i}" cx="${x(r.date).toFixed(1)}" cy="${y(r.value).toFixed(1)}" r="13" aria-label="${shortDate(r.date)}: ${esc(fmt(r.value))}"><title>${shortDate(r.date)}: ${esc(fmt(r.value))}</title></circle>`).join('') : '';
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="${rows.length} readings from ${shortDate(rows[0].date)} to ${shortDate(end.date)}, latest ${esc(fmt(end.value))}">
+    <line class="axis" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/>
+    <text x="${L}" y="12">highest ${esc(fmt(high))}</text>
+    ${typical != null ? `<line class="typ" x1="${L}" x2="${W - R}" y1="${y(typical)}" y2="${y(typical)}" stroke-dasharray="3 4"/><text x="${W - R}" y="12" text-anchor="end">dashed: typical ${esc(fmt(typical))}</text>` : ''}
+    <polyline class="ln" points="${rows.map((r) => `${x(r.date).toFixed(1)},${y(r.value).toFixed(1)}`).join(' ')}" fill="none" stroke-width="2.2" stroke-linejoin="round"/>
+    ${dots}${hits}
+    <text x="${L}" y="${H - 5}">${shortDate(rows[0].date)}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${shortDate(end.date)}</text></svg>`;
 }

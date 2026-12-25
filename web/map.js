@@ -6,6 +6,8 @@ export const CATS = {
 };
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
 const raster = (tiles, maxzoom, attribution) => ({ type: 'raster', tiles: [tiles], tileSize: 256, maxzoom, attribution });
+// Slightly dimmed: bright deserts and cloud are tiring next to dark panels.
+const SOFT = { 'raster-brightness-max': 0.86, 'raster-saturation': -0.08 };
 const empty = { type: 'FeatureCollection', features: [] };
 export const dailyTiles = (day) => `${GIBS}/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${day}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
 
@@ -29,8 +31,8 @@ export function createMap() {
       },
       layers: [
         { id: 'back', type: 'background', paint: { 'background-color': '#0b1230' } },
-        { id: 'mosaic', type: 'raster', source: 'mosaic' },
-        { id: 'daily', type: 'raster', source: 'daily', layout: { visibility: 'none' } },
+        { id: 'mosaic', type: 'raster', source: 'mosaic', paint: SOFT },
+        { id: 'daily', type: 'raster', source: 'daily', layout: { visibility: 'none' }, paint: SOFT },
         { id: 'night', type: 'raster', source: 'night', layout: { visibility: 'none' } },
         { id: 'names', type: 'raster', source: 'names', paint: { 'raster-opacity': 0.8 } },
         { id: 'dark', type: 'fill', source: 'dark', layout: { visibility: 'none' }, paint: { 'fill-color': '#03020f', 'fill-opacity': 0.5 } },

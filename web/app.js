@@ -11,7 +11,7 @@ const LIVE = 'https://apex1s.github.io/marsad/data/';
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const today = () => isoDay(Date.now());
 const S = {
-  places: [], state: { trackers: {}, events: [] }, feeds: {}, tab: 'places', find: '', open: new Set(['shipping', 'fertilizer']),
+  places: [], state: { trackers: {}, events: [] }, feeds: {}, tab: 'today', find: '', only: 'all', open: new Set(['shipping', 'fertilizer']),
   mine: store.get('mine', []), watch: new Set(store.get('watch', [])), questions: store.get('questions', []),
   off: new Set(store.get('off', [])), base: 'mosaic', layers: { names: true }, flat: store.get('flat', false), run: 0, pick: null, group: 'none',
 };
@@ -113,23 +113,27 @@ function placeRow(p) {
 const VIEWS = {
   places() {
     const q = S.find.trim().toLowerCase();
-    const list = all().filter((p) => !q || `${p.name} ${p.country} ${p.note} ${CATS[p.cat][0]}`.toLowerCase().includes(q));
+    const list = all().filter((p) => (S.only === 'all' || (S.only === 'odd' ? isOdd(p) : p.country.includes('Morocco'))) && (!q || `${p.name} ${p.country} ${p.note} ${CATS[p.cat][0]}`.toLowerCase().includes(q)));
     const groups = Object.keys(CATS).map((c) => [c, list.filter((p) => p.cat === c)]).filter(([, l]) => l.length);
     return `<label class="sr" for="find">Search places</label><input id="find" class="search" type="search" placeholder="Search ${all().length} places" value="${esc(S.find)}">
-      ${groups.map(([c, l]) => { const open = q || S.open.has(c); return `<section class="group"><button data-group="${c}" aria-expanded="${!!open}"><i class="dot" style="--c:${c === 'mine' ? '#17143a' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${l.length}</span></button>${open ? l.map(placeRow).join('') : ''}</section>`; }).join('')}
-      ${groups.length ? '' : `<p class="empty">No place matches “${esc(S.find)}”.</p><button class="btn main" data-askfor="${esc(S.find)}">Ask about it instead</button>`}
+      <div class="chips">${[['all', 'All'], ['odd', 'Unusual'], ['ma', 'Morocco']].map(([k, l]) => `<button data-only="${k}" aria-pressed="${S.only === k}">${l}</button>`).join('')}</div>
+      ${groups.map(([c, l]) => { const open = q || S.only !== 'all' || S.open.has(c); return `<section class="group"><button data-group="${c}" aria-expanded="${!!open}"><i class="dot" style="--c:${c === 'mine' ? 'var(--ink)' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${l.length}</span></button>${open ? l.map(placeRow).join('') : ''}</section>`; }).join('')}
+      ${groups.length ? '' : S.find ? `<p class="empty">No place matches “${esc(S.find)}”.</p><button class="btn main" data-askfor="${esc(S.find)}">Ask about it instead</button>` : '<p class="empty">No place here right now.</p>'}
       <div class="btns" style="margin-top:20px"><button class="btn" data-do="add">Add your own place</button><a class="btn" target="_blank" rel="noopener" href="${REPO}/issues/new?title=${encodeURIComponent('New place: ')}&body=${encodeURIComponent('Name:\nCoordinates:\nWhat to measure (vessels, change, water, heat):\nWhy it matters:')}">Suggest one for everyone</a></div>`;
   },
-  events() {
+  today() {
     const list = (S.state.events ?? []).filter((e) => placeById(e.id));
-    const news = (S.feeds.news ?? []).slice().sort((a, b) => (a.date < b.date ? 1 : -1));
-    const cat = S.newsCat ?? 'all';
-    return `<h2>Unusual readings</h2><p class="soft small" style="margin:4px 0 14px">Places whose latest reading is far from their own recent past.</p>
-      ${list.slice(0, 30).map((e) => { const p = placeById(e.id); const pass = passOf(p, e); return `<button class="event" data-place="${esc(p.id)}">
-        ${pictures(pass, p, 480, 'pic')}<h3>${esc(p.name)}</h3><span class="${e.dir}">${esc(format(p.method, e.value))}</span> <span class="soft">against a typical ${esc(format(p.method, e.typical))}. ${esc(METHODS[p.method].label)}, ${shortDate(e.date)}</span></button>`; }).join('') || `<p class="empty">Nothing unusual ${S.state.asof ? 'in the latest update' : 'yet. The first daily update has not run'}.</p>`}
-      <h2 style="margin-top:22px">Headlines</h2>
-      <div class="chips">${['all', ...new Set(news.map((n) => n.cat))].map((c) => `<button data-news="${c}" aria-pressed="${c === cat}">${c === 'all' ? 'All' : esc(CATS[c]?.[0] ?? c)}</button>`).join('')}</div>
-      ${news.filter((n) => cat === 'all' || n.cat === cat).slice(0, 60).map(newsRow).join('') || '<p class="empty">No headlines loaded yet.</p>'}`;
+    const fresh = S.lastVisit ? list.filter((e) => e.found > S.lastVisit) : [];
+    const mine = all().filter((p) => S.watch.has(p.id) || p.cat === 'mine');
+    const news = S.feeds.news ?? [], cat = S.newsCat ?? 'all';
+    const alerts = S.moreAlerts ? list : list.slice(0, 5);
+    const lead = !S.state.asof ? 'Readings are on their way' : !list.length ? 'All quiet: every place is close to its usual level' : `${list.length} ${list.length === 1 ? 'place needs' : 'places need'} a look`;
+    return `<p class="lead">${lead}</p><p class="soft small" style="margin-top:5px">${S.state.asof ? `${S.places.filter((p) => historyOf(p).length).length} of ${S.places.length} places have readings.${fresh.length ? ` ${fresh.length} new since your last visit.` : ''}` : 'They could not be loaded. You can still ask a question below.'}</p>
+      ${alerts.length ? `<section style="margin-top:14px">${alerts.map(alertRow).join('')}${list.length > 5 ? `<button class="btn" style="margin-top:8px" data-do="alerts">${S.moreAlerts ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}</section>` : ''}
+      ${mine.length ? `<section class="sec"><h3>You are watching</h3>${mine.slice(0, 6).map(placeRow).join('')}</section>` : ''}
+      <section class="sec"><h3>Ask something</h3>${tryThese().map((t) => `<button class="tryit" data-askfor="${esc(t)}">${esc(t)}</button>`).join('')}</section>
+      <section class="sec"><h3>Headlines</h3>
+      ${news.length ? `<div class="chips">${['all', ...new Set(Object.keys(CATS).filter((c) => news.some((n) => n.cat === c)))].map((c) => `<button data-news="${c}" aria-pressed="${c === cat}">${c === 'all' ? 'All' : esc(CATS[c][0])}</button>`).join('')}</div>${news.filter((n) => cat === 'all' || n.cat === cat).slice(0, S.moreNews ? 80 : 8).map(newsRow).join('')}${S.moreNews ? '' : '<button class="btn" style="margin-top:12px" data-do="news">More headlines</button>'}` : '<p class="empty">No headlines loaded.</p>'}</section>`;
   },
   watch() {
     const list = all().filter((p) => S.watch.has(p.id) || p.cat === 'mine');
@@ -154,8 +158,20 @@ const VIEWS = {
       ${list.length ? '<div class="btns" style="margin-top:16px"><button class="btn" data-do="forget">Clear all questions</button></div>' : `<p class="empty">${S.questions.length ? 'No question matches.' : 'Questions you run are kept here, on this device only.'}</p>`}`;
   },
 };
+const isOdd = (p) => ['up', 'down'].includes(statusOf(p).state);
+function alertRow(e) {
+  const p = placeById(e.id);
+  return `<button class="alert" data-place="${esc(p.id)}">${pictures(passOf(p, e), p, 200, 'pic')}<b>${esc(p.name)}</b><strong class="${e.dir}">${e.dir === 'up' ? '▲' : '▼'} ${esc(format(p.method, e.value))}</strong><span class="soft small">usually ${esc(format(p.method, e.typical))}. ${esc(METHODS[p.method].label)}, ${shortDate(e.date)}</span></button>`;
+}
+function tryThese() {
+  const list = ['Has Jorf Lasfar changed since last year?', 'How many ships at Tanger Med this month?', 'Water at Al Massira dam between March 2018 and March 2026', 'Flaring at Hassi Messaoud since 2024', 'Construction at Nador West Med since 2020', 'Navires à Casablanca depuis 1 mois'];
+  const k = Math.floor(Date.now() / 864e5) % list.length;
+  return [0, 1, 2].map((i) => list[(k + i) % list.length]);
+}
 const newsRow = (n) => `<a class="news" href="${safeUrl(n.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(n.title)}</span><span class="soft">${esc(n.site)}${n.date ? `, ${shortDate(n.date)}` : ''}</span></a>`;
 function render() {
+  const hot = all().filter((p) => (S.watch.has(p.id) || p.cat === 'mine') && isOdd(p)).length;
+  $('#badge').hidden = !hot; $('#badge').textContent = hot;
   $$('nav button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === S.tab));
   const body = $('#body'), top = body.scrollTop, focus = document.activeElement?.id;
   body.innerHTML = VIEWS[S.tab]();
@@ -176,7 +192,7 @@ function drawLayers() {
   const count = (c) => all().filter((p) => p.cat === c).length;
   $('#layers').innerHTML = `<fieldset><legend>Base image</legend>${[['mosaic', 'Cloud-free mosaic'], ['daily', `Yesterday’s Earth, ${shortDate(Date.now() - 864e5)}`], ['night', 'City lights']].map(([k, l]) => `<label><input type="radio" name="base" value="${k}" ${S.base === k ? 'checked' : ''}>${l}</label>`).join('')}
     <label><input type="checkbox" data-layer="names" ${S.layers.names ? 'checked' : ''}>Place names and borders</label></fieldset>
-    <fieldset><legend>Places</legend>${Object.keys(CATS).filter(count).map((c) => `<label><input type="checkbox" data-cat="${c}" ${S.off.has(c) ? '' : 'checked'}><i class="dot" style="--c:${c === 'mine' ? '#17143a' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${count(c)}</span></label>`).join('')}</fieldset>
+    <fieldset><legend>Places</legend>${Object.keys(CATS).filter(count).map((c) => `<label><input type="checkbox" data-cat="${c}" ${S.off.has(c) ? '' : 'checked'}><i class="dot" style="--c:${c === 'mine' ? 'var(--ink)' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${count(c)}</span></label>`).join('')}</fieldset>
     <fieldset style="margin:0"><legend>Live</legend>${[['sats', 'Imaging satellites'], ['lanes', 'Ships a day'], ['quakes', 'Earthquakes'], ['hazards', 'Fires, storms, volcanoes'], ['dark', 'Day and night']].map(([k, l]) => `<label><input type="checkbox" data-layer="${k}" ${liveOn(k) ? 'checked' : ''}>${l}</label>`).join('')}</fieldset>`;
 }
 
@@ -188,14 +204,52 @@ const fullDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric'
 const slider = (a, b, p) => `<div class="compare">${layersOf(a, p)}<div class="after">${layersOf(b, p)}</div><div class="edge"></div><span class="tag l">${fullDate(a.date)}</span><span class="tag r">${fullDate(b.date)}</span><input type="range" min="0" max="100" value="50" aria-label="Slide between ${shortDate(a.date)} and ${shortDate(b.date)}"></div>`;
 
 function openSheet(title, sub, html) {
+  stopFilm();
   const s = $('#sheet');
   s.innerHTML = `<div class="top"><div><h2>${esc(title)}</h2><p class="soft small">${sub}</p></div><button class="round" data-do="close" aria-label="Close">✕</button></div><div class="in">${html}</div>`;
   s.hidden = false; document.body.classList.add('sheet'); $('#layers').hidden = true; $('#layersBtn').setAttribute('aria-expanded', false);
   s.focus({ preventScroll: true });
 }
 function closeSheet() {
-  S.run++; S.current = null; $('#sheet').hidden = true; document.body.classList.remove('sheet'); frame(null); showScene(null);
+  stopFilm(); S.run++; S.current = null; $('#sheet').hidden = true; document.body.classList.remove('sheet'); frame(null); showScene(null);
   if (location.hash) history.replaceState(null, '', location.pathname);
+}
+// Shows one reading against the image it was compared with.
+function showReading(i) {
+  const p = S.current, h = historyOf(p), now = h[i];
+  if (!now) return;
+  stopFilm();
+  const base = now.baseItems ? { date: now.base, items: now.baseItems } : h[i - 1] ?? (h.length > 1 ? h[1] : null);
+  const pair = base && [base, now].sort((a, b) => (a.date < b.date ? -1 : 1));
+  $('#view').innerHTML = pair ? slider(passOf(p, pair[0]), passOf(p, pair[1]), p) : pictures(passOf(p, now), p, 640, 'pic compare');
+  $$('.seg button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === 'compare'));
+  $('#view').scrollIntoView({ block: 'nearest' });
+}
+let film;
+function stopFilm() { clearInterval(film); film = null; const b = $('[data-do=film]'); if (b) b.textContent = 'Play'; }
+function drawFilm() {
+  const p = S.current, h = historyOf(p).slice(-12);
+  $('#view').innerHTML = `<div class="film">${h.map((r) => `<span>${layersOf(passOf(p, r), p)}</span>`).join('')}<b class="tag"></b></div>
+    <div class="reel"><button class="btn" data-do="film">Pause</button><input type="range" id="frame" min="0" max="${h.length - 1}" value="0" aria-label="Image date"></div>`;
+  frameTo(0);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) stopFilm(); else playFilm();
+}
+function frameTo(i) {
+  const h = historyOf(S.current).slice(-12);
+  $$('.film > span').forEach((f, k) => f.classList.toggle('on', k === i));
+  $('.film .tag').textContent = `${fullDate(h[i].date)}: ${format(S.current.method, h[i].value)}`;
+  $('#frame').value = i;
+}
+function playFilm() {
+  clearInterval(film);
+  $('[data-do=film]').textContent = 'Pause';
+  film = setInterval(() => {
+    const f = $('#frame');
+    if (!f) return stopFilm();
+    const next = (+f.value + 1) % (+f.max + 1);
+    // Wait for a picture that is still loading instead of showing an empty frame.
+    if ($$(`.film > span:nth-of-type(${next + 1}) img`).every((im) => im.complete)) frameTo(next);
+  }, 1100);
 }
 function openPlace(id, fly = true) {
   const p = placeById(id);
@@ -212,9 +266,9 @@ function openPlace(id, fly = true) {
   openSheet(p.name, `${esc([CATS[p.cat][0], p.country].filter(Boolean).join(', '))}${p.note ? `. ${esc(p.note)}` : ''}`, `
     ${last ? `<div><p class="soft">${m.label}, ${longDate(last.date)}</p><p class="big">${esc(format(p.method, last.value))}</p><p class="small" style="margin-top:6px"><span class="${s.state}">${STATE_TEXT[s.state]}</span>${s.typical != null ? `, typical ${esc(format(p.method, s.typical))}` : ''}. ${m.says}.</p></div>`
     : `<p class="box">No reading yet. ${m.sensor === 'optical' ? 'The place needs a cloud-free image.' : 'The next radar pass will add one.'}</p>`}
-    ${last && earlier ? slider(passOf(p, earlier), passOf(p, last), p) : last ? pictures(passOf(p, last), p, 640, 'pic compare') : ''}
+    ${last ? `<div>${h.length > 1 ? `<div class="seg"><button data-view="compare" aria-pressed="true">Compare</button><button data-view="play" aria-pressed="false">Play ${h.length} images</button></div>` : ''}<div id="view">${earlier ? slider(passOf(p, earlier), passOf(p, last), p) : pictures(passOf(p, last), p, 640, 'pic compare')}</div></div>` : ''}
     <div class="btns"><button class="btn main" data-do="ask-place">Compare other dates</button><button class="btn" data-do="watch">${S.watch.has(p.id) || p.cat === 'mine' ? 'Stop watching' : 'Watch'}</button>${last ? '<button class="btn" data-scene>Show on map</button><button class="btn" data-do="csv">Download readings</button>' : ''}</div>
-    ${h.length > 1 ? `<div><h3>History</h3>${lineChart(h, (v) => format(p.method, v), s.typical)}</div>` : ''}
+    ${h.length > 1 ? `<div><h3>History</h3>${lineChart(h, (v) => format(p.method, v), s.typical, true)}<p class="soft small">Choose a point to see that day’s image.</p></div>` : ''}
     ${lane?.length > 14 ? `<div><h3>${esc(laneFor(p))}: ships passing each day</h3>${lineChart(lane.map((r) => ({ date: r[0], value: r[1] })).filter((_, i, a) => (a.length - 1 - i) % 3 === 0), (v) => Math.round(v).toString())}<p class="soft small">IMF PortWatch, from ship transponders. The count above is a radar snapshot, so the two are not the same number.</p></div>` : ''}
     ${news.length ? `<div><h3>In the news</h3>${news.map(newsRow).join('')}</div>` : ''}
     <p class="soft small">${next ? `A satellite comes by about every ${every === 1 ? 'day' : `${every} days`}. Next look around ${shortDate(Math.max(+next, Date.now()))}${m.sensor === 'optical' ? ', if the sky is clear' : ''}.` : ''} ${t?.error ? esc(t.error) + '.' : ''} Contains modified Copernicus Sentinel data.</p>`);
@@ -259,7 +313,8 @@ function drawPlan(plan) {
       <label>Before<input type="date" name="before" value="${plan.before}" min="2015-07-01" max="${today()}" required></label>
       <label>After<input type="date" name="after" value="${plan.after}" min="2015-07-01" max="${today()}" required></label>
       <label class="wide">Area, distance from centre to edge: <span><output>${wide(p)}</output> km</span><input type="range" name="km" min="1" max="20" step="0.5" value="${wide(p)}" style="padding:0"></label>
-      <div class="wide btns"><button class="btn main" ${p ? '' : 'disabled'}>Run</button></div>
+      <div class="wide chips quick">${[[7, '1 week'], [30, '1 month'], [90, '3 months'], [365, '1 year'], [1096, '3 years'], [1826, '5 years']].map(([d, l]) => `<button type="button" data-back="${d}">${l}</button>`).join('')}</div>
+      <div class="wide btns"><button class="btn main" ${p ? '' : 'disabled'} style="flex:1">Run</button></div>
     </form>
     <p class="soft small">${plan.assumedDates ? 'No dates in your question, so this compares with three months ago. ' : ''}The closest usable image to each date is used. Images start in mid-2015, and in many places in 2017.</p>`);
   if (p) { frame({ ...p, km: wide(p) }); flyTo({ ...p, km: wide(p) }); }
@@ -430,7 +485,7 @@ function helpDialog() {
     <h3>What each measure can and cannot tell you</h3>
     <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(writeAnswer({ place: { name: '' }, method: k, before: { date: '2026-01-01', clear: 1, value: 0 }, after: { date: '2026-01-02', clear: 1, value: 0 }, change: null }).limits)}</li>`).join('')}</ul>
     <p>A reading is marked unusual when it is far from that place’s own recent past. It never says why. This is not financial advice.</p>
-    <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> ask &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
+    <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> ask &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>T</kbd> light or dark &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
     <p>Free data from Copernicus, Microsoft Planetary Computer, NASA, USGS, IMF PortWatch, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
     <button class="btn main" data-do="shut">Close</button>`;
   d.showModal();
@@ -438,6 +493,8 @@ function helpDialog() {
 
 // ---------- Events ----------
 const DO = {
+  alerts() { S.moreAlerts = !S.moreAlerts; render(); }, news() { S.moreNews = true; render(); },
+  film() { film ? stopFilm() : playFilm(); },
   close: closeSheet, shut: () => $('#dialog').close(), add: () => addDialog(), refresh: () => refreshMine(true), replan: () => drawPlan(S.plan), save: saveReport,
   rewrite: (b) => rewrite(b),
   forget() { if (confirm('Clear all your saved questions?')) { S.questions = []; store.set('questions', []); render(); } },
@@ -466,6 +523,9 @@ const DO = {
   pickmine() { const f = $('#mine'); const keep = { name: f.name.value, method: f.method.value, km: +f.km.value }; pickOnMap((at) => addDialog({ ...keep, lat: at.lat, lon: at.lng })); },
 };
 document.addEventListener('click', (e) => {
+  const point = e.target.closest('[data-point]');
+  if (point) return showReading(+point.dataset.point);
+  if (!e.target.closest('#ask')) hideHints();
   const b = e.target.closest('button, a');
   if (!b) return;
   const d = b.dataset;
@@ -473,6 +533,10 @@ document.addEventListener('click', (e) => {
   else if (d.tab) go(d.tab);
   else if (d.place) openPlace(d.place);
   else if (d.group) { S.open.has(d.group) ? S.open.delete(d.group) : S.open.add(d.group); render(); }
+  else if (d.only) { S.only = d.only; render(); }
+  else if (d.view) { $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b)); d.view === 'play' ? drawFilm() : showReading(historyOf(S.current).length - 1); }
+  else if (d.back) { const f = $('#plan'); f.before.value = addDays(f.after.value || today(), -d.back); }
+  else if (d.hint) { $('#q').value = d.hint; hideHints(); ask(d.hint); }
   else if (d.news) { S.newsCat = d.news; render(); }
   else if (d.by) { S.group = d.by; render(); }
   else if (d.question) drawResult(S.questions.find((q) => q.id === +d.question));
@@ -487,6 +551,8 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'find') { S.find = t.value; render(); }
+  if (t.id === 'q') drawHints();
+  if (t.id === 'frame') { stopFilm(); frameTo(+t.value); }
   if (t.id === 'findQ') { S.findQ = t.value; render(); }
   if (t.closest('.compare')) t.closest('.compare').style.setProperty('--x', `${t.value}%`);
   if (t.name === 'km' && t.type === 'range') { t.closest('label').querySelector('output').value = t.value; frame(planPlace()); }
@@ -501,7 +567,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('submit', (e) => {
   e.preventDefault();
-  if (e.target.id === 'ask') ask($('#q').value);
+  if (e.target.id === 'ask') { const on = $('#hints [aria-selected=true]'); if (on) $('#q').value = on.dataset.hint; hideHints(); ask($('#q').value); }
   if (e.target.id === 'plan') (document.activeElement?.name === 'other' && $('#plan').other.value ? DO.find() : runPlan());
   if (e.target.id === 'mine') {
     const f = e.target, c = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(f.at.value);
@@ -510,16 +576,37 @@ document.addEventListener('submit', (e) => {
     S.mine.push(p); saveMine(); $('#dialog').close(); drawPlaces(); drawLayers(); render(); openPlace(p.id); toast('Added. The first readings take a minute or two.'); refreshMine();
   }
 });
+function hideHints() { $('#hints').hidden = true; $('#hints').innerHTML = ''; $('#q').setAttribute('aria-expanded', false); $('#q').removeAttribute('aria-activedescendant'); }
+function drawHints() {
+  const text = $('#q').value.trim().toLowerCase();
+  const ask = { change: 'Has {} changed since last year?', vessels: 'How many ships at {} this month?', water: 'Water at {} since last year', heat: 'Flaring at {} since last year', green: 'Vegetation at {} since last year', bare: 'Bare ground at {} since last year' };
+  const hits = text.length < 2 ? [] : all().filter((p) => `${p.name} ${p.country}`.toLowerCase().split(/[^\p{L}\d]+/u).some((w) => w.startsWith(text)) || p.name.toLowerCase().startsWith(text)).slice(0, 5);
+  if (!hits.length) return hideHints();
+  $('#hints').innerHTML = hits.map((p, i) => `<button type="button" role="option" id="hint${i}" tabindex="-1" data-hint="${esc(ask[p.method].replace('{}', p.name))}"><span>${esc(ask[p.method].replace('{}', p.name))}</span><span class="soft">${esc(CATS[p.cat][0])}</span></button>`).join('');
+  $('#hints').hidden = false; $('#q').setAttribute('aria-expanded', true);
+}
+$('#q').addEventListener('keydown', (e) => {
+  const list = $$('#hints button');
+  if (e.key === 'Escape') { hideHints(); return e.stopPropagation(); }
+  if ($('#hints').hidden || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault();
+  const at = list.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+  const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+  list.forEach((b, i) => b.setAttribute('aria-selected', i === (at < 0 && e.key === 'ArrowUp' ? list.length - 1 : next)));
+  $('#q').setAttribute('aria-activedescendant', $('#hints [aria-selected=true]').id);
+});
+$('#theme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? 'dark' : 'light'; store.set('theme', r.dataset.theme); };
 $('#help').onclick = helpDialog;
 $('#layersBtn').onclick = () => { const l = $('#layers'); l.hidden = !l.hidden; $('#layersBtn').setAttribute('aria-expanded', !l.hidden); if (!l.hidden) drawLayers(); };
 $('#ground').onclick = () => { S.flat = !S.flat; store.set('flat', S.flat); setGround(); };
 $('#world').onclick = () => map?.flyTo({ center: [-2, 24], zoom: 2, padding: sideSpace() });
 $('#zin').onclick = () => map?.zoomIn(); $('#zout').onclick = () => map?.zoomOut();
 document.addEventListener('keydown', (e) => {
+  if (e.target.dataset?.point && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return showReading(+e.target.dataset.point); }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && !$('#dialog').open) { S.pick = null; if (map) map.getCanvas().style.cursor = ''; return $('#layers').hidden ? closeSheet() : $('#layersBtn').click(); }
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || $('#dialog').open) return;
-  const k = { '/': () => { go('places'); $('#find').focus(); }, a: () => { closeSheet(); $('#q').focus(); }, l: () => $('#layersBtn').click(), g: () => $('#ground').click(), 0: () => $('#world').click(), '?': helpDialog }[e.key.toLowerCase()];
+  const k = { '/': () => { go('places'); $('#find').focus(); }, a: () => { closeSheet(); $('#q').focus(); }, l: () => $('#layersBtn').click(), t: () => $('#theme').click(), g: () => $('#ground').click(), 0: () => $('#world').click(), '?': helpDialog }[e.key.toLowerCase()];
   if (k) { e.preventDefault(); k(); }
 });
 map?.on('click', async (e) => {
@@ -534,6 +621,17 @@ map?.on('click', async (e) => {
   if (f.layer.id === 'lanes') bubble(at, `<b>${esc(p.label)}</b><br>Seven-day average, IMF PortWatch`);
   if (f.layer.id === 'sats') bubble(at, `<b>${esc(p.name)}</b><br>${/Sentinel-1/.test(p.name) ? 'Radar satellite. Marsad counts ships with it.' : /Sentinel-2/.test(p.name) ? 'Colour imaging satellite. Marsad measures ground change with it.' : 'NASA and USGS imaging satellite.'}`);
 });
+// Hovering a place shows its reading without a click.
+let hover;
+map?.on('mousemove', 'places', (e) => {
+  if (S.pick || !matchMedia('(hover: hover)').matches) return;
+  const f = e.features[0], p = placeById(f.properties.id);
+  if (!p || hover?.id === p.id) return;
+  hover?.box.remove();
+  const s = statusOf(p);
+  hover = { id: p.id, box: new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: 'hover' }).setLngLat(f.geometry.coordinates).setHTML(`<b>${esc(p.name)}</b><br>${s.now ? `${esc(METHODS[p.method].label)}: ${esc(format(p.method, s.now.value))}${isOdd(p) ? `<br><span class="${s.state}">${STATE_TEXT[s.state]}</span>` : ''}` : 'No reading yet'}`).addTo(map) };
+});
+map?.on('mouseleave', 'places', () => { hover?.box.remove(); hover = null; });
 for (const l of ['places', 'clusters', 'quakes', 'hazards', 'lanes', 'sats']) {
   map?.on('mouseenter', l, () => { if (!S.pick) map.getCanvas().style.cursor = 'pointer'; });
   map?.on('mouseleave', l, () => { if (!S.pick) map.getCanvas().style.cursor = ''; });
@@ -546,6 +644,7 @@ await document.fonts.load('14px Archivo').catch(() => {});
 S.places = await json('data/trackers.json').catch(() => { toast('The list of places could not be loaded. Reload the page.'); return []; });
 const [state, feeds] = await Promise.all([newest('state.json', (s) => s.asof ?? ''), newest('feeds.json', (f) => f.asof?.news ?? '')]);
 if (state) S.state = state;
+S.lastVisit = store.get('visit', null); store.set('visit', today());
 if (feeds) S.feeds = feeds;
 $('#asof').textContent = S.state.asof ? `Updated ${shortDate(S.state.asof)}` : '';
 render(); drawLayers();

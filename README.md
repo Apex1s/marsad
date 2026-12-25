@@ -18,9 +18,9 @@ On Windows, double-click `Start Marsad.cmd`. It opens `http://localhost:8765` an
 ## What it does
 
 - **Ask.** Write a question in English or French: *has Jorf Lasfar changed since October?* Marsad finds the place and proposes a plan. You check the dates, the area and the measure, then run it. You get before and after images, a measured answer, a confidence level and a report to save.
-- **Places.** Each has a daily refreshed reading, its history and a before/after slider. You can add your own.
-- **Events.** Readings far from a place's own recent past, and headlines by sector.
-- **Live Earth.** Imaging satellites, ships a day through 20 straits, earthquakes, storms and fires, day and night.
+- **Today.** Opens on the places whose reading is far from their own recent past, what you watch, and headlines by sector.
+- **Places.** Each has a daily refreshed reading, its history, a before/after slider and its images played in sequence. You can add your own.
+- **Live.** Imaging satellites, ships a day through 20 straits, earthquakes, storms and fires, day and night.
 
 ## What it measures
 
