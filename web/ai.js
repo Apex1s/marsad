@@ -45,7 +45,7 @@ export function startAi(size = store.get('aiSize', 'small')) {
     await w.loadModelFromHF({ repo: m.repo, file: m.file }, { n_ctx: 3072, reasoning: false, progressCallback: ({ loaded, total }) => { if (engine === w && ai.state === 'loading') set({ progress: total ? loaded / total : 0 }); } });
     if (engine !== w) return w.exit();
     set({ state: 'ready', progress: 1 });
-  })().catch((e) => { console.warn(e); stopAi(); set({ state: 'failed', note: 'The model could not start on this computer. Answers still work without it.' }); }).finally(() => { starting = null; });
+  })().catch((e) => { console.warn(e); stopAi(); set({ state: 'failed', note: `${/quota|space/i.test(`${e?.name} ${e?.message}`) ? 'There is not enough free disk space for the open model.' : 'The open model could not start on this computer.'} Answers still work without it.` }); }).finally(() => { starting = null; });
   return starting;
 }
 export function stopAi() { engine?.exit?.().catch(() => {}); engine = null; set({ state: 'off', progress: 0 }); }
