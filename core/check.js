@@ -42,3 +42,5 @@ export function sameFigures(english, french) {
   const all = [...a, ...spoken(english, NUM)], tous = [...b, ...spoken(french, FR)];
   return a.every((n) => tous.includes(n)) && b.every((n) => all.includes(n));
 }
+// Small models mix up figures when there are many. At most one may come from outside the headlines.
+export const tooManyFigures = (sentence, headlines) => { const h = nums(headlines); return new Set(nums(sentence).filter((n) => !h.includes(n))).size > 1; };

@@ -108,7 +108,7 @@ if (!known || (Date.now() - new Date(known.asof)) / 864e5 > 6) {
 
 // 4. The written lines and the briefing. Lines already written are carried over even when the models are off.
 if (news && news !== oldNews) {
-  try { await writeLines(news, texts, oldNews, process.env.WRITE === '1' ? (quick ? 14 : 45) : 0); } catch (e) { console.log(`lines: ${e.message}`); }
+  try { await writeLines(news, texts, oldNews, process.env.WRITE === '1' ? (quick ? 14 : 45) : 0, quick ? 9 : 24); } catch (e) { console.log(`lines: ${e.message}`); }
   await save('news.json', news);
   const b = briefing(news);
   if (b.sections.length) await save('brief.json', b);

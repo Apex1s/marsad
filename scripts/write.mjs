@@ -1,7 +1,7 @@
 // One checked sentence per important story, in English and French.
 // NVIDIA Nemotron writes from the outlets' own words. A sentence that adds, reverses or overstates anything is dropped.
 import { weight } from '../core/stories.js';
-import { supported, copies, sameFigures } from '../core/check.js';
+import { supported, copies, sameFigures, tooManyFigures } from '../core/check.js';
 import { withModel, MODELS } from './models.mjs';
 
 const AFRICA = ['MAR', 'DZA', 'TUN', 'LBY', 'EGY', 'MRT', 'SEN', 'MLI', 'NER', 'NGA', 'GHA', 'CIV', 'BFA', 'TCD', 'CMR', 'COD', 'RWA', 'UGA', 'KEN', 'TZA', 'ETH', 'SOM', 'SDN', 'SSD', 'MOZ', 'ZMB', 'ZWE', 'AGO', 'ZAF', 'MDG'];
@@ -13,6 +13,9 @@ export const SECTIONS = [
 ];
 const CHECK = 'You check a sentence against its source. Answer true only if everything in the sentence is stated in the source. Answer false if it turns a plan, a claim or a possibility into something that happened, adds a cause, swaps who did what to whom, or adds any detail.';
 const yes = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+const tidy = (t) => t.replace(/\s+/g, ' ').replace(/[\s{}[\]"]+$/, '').trim();
+// A greeting or “the article says” tells the reader nothing.
+const empty = (t) => /^(the|this) (article|text|story|piece|author|report)\b|^(greetings|welcome|hello)\b/i.test(t);
 const line = (max) => ({ type: 'object', properties: { sentence: { type: 'string', maxLength: max } }, required: ['sentence'] });
 
 export function choose(stories, limit) {
@@ -25,39 +28,46 @@ export function choose(stories, limit) {
   return [...pick.values()].slice(0, limit);
 }
 
-export async function writeLines(news, texts, old, most) {
-  const before = new Map((old?.stories ?? []).filter((s) => s.line).map((s) => [s.id, s]));
+export async function writeLines(news, texts, old, most, minutes = 9) {
+  const end = Date.now() + minutes * 6e4, late = (part) => Date.now() > end - minutes * 6e4 * part;
+  const before = new Map((old?.stories ?? []).filter((s) => s.line || s.no).map((s) => [s.id, s]));
   const source = (s) => [...new Set(s.by.slice(0, 5).flatMap((b) => [b.title, (texts.get(b.url) ?? '').slice(0, 320)]))].filter(Boolean).join(' | ');
   // A line is kept while its story still leads with the same headline. Tolls and outcomes change, and so must the line.
-  for (const s of news.stories) { const w = before.get(s.id); if (w && w.title === s.title) Object.assign(s, { line: w.line, ...(w.fr ? { fr: w.fr } : {}) }); }
-  const todo = choose(news.stories, 70).filter((s) => !s.line).slice(0, most);
+  for (const s of news.stories) { const w = before.get(s.id); if (w && w.title === s.title) for (const k of ['line', 'fr', 'no', 'non']) if (w[k]) s[k] = w[k]; }
+  const todo = choose(news.stories, 70).filter((s) => !s.line && !s.no).slice(0, most);
   let kept = 0, dropped = 0;
   const fresh = new Set();
   if (todo.length) await withModel('writer', async (ask) => {
     for (const s of todo) {
+      if (late(0.45)) break;
       const facts = source(s);
       try {
         const { sentence } = await ask('You are a careful news editor. From the outlets\' words below, write ONE plain English sentence of at most 28 words, in your own words, saying what happened, where and to whom. Keep the time as given: if something is planned, possible or claimed, say so and say by whom. Never add a cause, an opinion, a date, a number or a detail that is not given. If the text is a comment or a feature rather than an event, say what it is about.', facts, line(280), 120);
-        const t = sentence.replace(/\s+/g, ' ').trim();
-        const why = !supported(t, facts) ? 'unsupported' : copies(t, facts) ? 'copied' : !(await ask(CHECK, `Source: ${facts}\n\nSentence: ${t}`, yes, 20)).ok ? 'not confirmed' : '';
-        if (why) { dropped++; console.log(`line dropped (${why}): ${t}`); } else { s.line = t; fresh.add(s.id); kept++; }
+        const t = tidy(sentence);
+        const why = empty(t) ? 'empty' : tooManyFigures(t, s.by.map((b) => b.title).join(' | ')) ? 'too many figures' : !supported(t, facts) ? 'unsupported' : copies(t, facts) ? 'copied' : !(await ask(CHECK, `Source: ${facts}\n\nSentence: ${t}`, yes, 20)).ok ? 'not confirmed' : '';
+        if (why) { s.no = 1; dropped++; console.log(`line dropped (${why}): ${t}`); } else { s.line = t; fresh.add(s.id); kept++; }
       } catch (e) { console.log(`line failed: ${e.message}`); }
     }
   });
-  const french = choose(news.stories, 70).filter((s) => s.line && !s.fr).slice(0, most + 10);
+  const french = choose(news.stories, 70).filter((s) => s.line && !s.fr && !s.non).slice(0, most + 10);
   let done = 0;
   if (french.length) await withModel('translator', async (ask) => {
-    for (const s of french) {
+    // New lines first: they are not shown before the second model has agreed.
+    for (const s of french.sort((a, b) => fresh.has(b.id) - fresh.has(a.id))) {
+      if (late(0)) break;
       try {
         // A second model, from another maker, must agree with each new line.
-        if (fresh.has(s.id) && !(await ask(CHECK, `Source: ${source(s)}\n\nSentence: ${s.line}`, yes, 20)).ok) { console.log(`line dropped (second model): ${s.line}`); delete s.line; kept--; dropped++; continue; }
+        if (fresh.has(s.id) && !(await ask(CHECK, `Source: ${source(s)}\n\nSentence: ${s.line}`, yes, 20)).ok) { console.log(`line dropped (second model): ${s.line}`); delete s.line; s.no = 1; fresh.delete(s.id); kept--; dropped++; continue; }
+        fresh.delete(s.id);
         const { sentence } = await ask('Translate this news sentence into correct, natural French, as a French newspaper would write it. Keep every name, number and nuance. Translate the meaning, not word for word: a truce is une trêve, retaliation is des représailles, to ban is interdire.', s.line, line(420), 180);
-        const t = sentence.replace(/\s+/g, ' ').trim();
+        const t = tidy(sentence);
         const ok = sameFigures(s.line, t) && (await ask('Compare an English sentence with its French translation. Answer true only if the French says exactly the same thing, with the same people doing the same things to the same people, at the same time, in correct French.', `English: ${s.line}\n\nFrench: ${t}`, yes, 20)).ok;
-        if (ok) { s.fr = t; done++; } else console.log(`translation dropped: ${s.line} => ${t}`);
+        if (ok) { s.fr = t; done++; } else { s.non = 1; console.log(`translation dropped: ${s.line} => ${t}`); }
       } catch (e) { console.log(`translation failed: ${e.message}`); }
     }
   });
+  // Lines the second model had no time to read wait for the next run.
+  for (const s of news.stories) if (fresh.has(s.id)) { delete s.line; kept--; }
   console.log(`lines: ${kept} written, ${dropped} dropped, ${done} translated, ${news.stories.filter((s) => s.line).length} in all`);
   news.writer = MODELS.writer.name; news.translator = MODELS.translator.name;
   return { kept, dropped };

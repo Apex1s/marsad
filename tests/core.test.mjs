@@ -10,7 +10,7 @@ import { readQuestion } from '../core/ask.js';
 import { readFeed } from '../scripts/rss.mjs';
 import { groupStories, searchStories } from '../core/stories.js';
 import { findCountries } from '../core/names.js';
-import { supported, copies, sameFigures } from '../core/check.js';
+import { supported, copies, sameFigures, tooManyFigures } from '../core/check.js';
 import { numbersAgree, writeAnswer } from '../core/report.js';
 
 const places = JSON.parse(fs.readFileSync(new URL('../data/trackers.json', import.meta.url)));
@@ -188,4 +188,9 @@ test('a translation keeps every number', () => {
   assert.ok(sameFigures('A $1.5 billion deal for 1,200 trucks', 'Un accord de 1,5 milliard de dollars pour 1 200 camions'));
   assert.ok(!sameFigures('At least 27 people died', 'Au moins 72 personnes sont mortes'));
   assert.ok(!sameFigures('Talks resume', 'Les discussions reprennent le 5 janvier'));
+});
+
+test('a sentence may add one figure to the headlines, not several', () => {
+  assert.ok(!tooManyFigures('Imports fell 15.4%, to 34.8 million tonnes', 'Imports fall 15.4%'));
+  assert.ok(tooManyFigures('Imports fell 15.4%, urea 17.5% to 34.8 million tonnes', 'Imports fall 15.4%'));
 });
