@@ -114,6 +114,7 @@ const keeper = (box) => async (name, hours, job) => {
 };
 const data = await readJson(path.join(out, 'world.json'), {});
 const guard = keeper(data);
+if (data.v !== 2) { data.v = 2; if (data.asof) delete data.asof.markets; }
 await guard('hazards', 0, world.hazards);
 await guard('launches', 2.5, world.launches);
 await guard('fx', 5, world.currencies);

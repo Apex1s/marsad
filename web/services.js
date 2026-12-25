@@ -7,7 +7,7 @@ import * as wd from './world.js';
 
 export const TOPICS = { world: 'World', geopolitics: 'Geopolitics', morocco: 'Morocco', business: 'Economy', trade: 'Trade', law: 'Law', energy: 'Energy', metals: 'Metals', fertilizer: 'Fertilizer', shipping: 'Shipping', tech: 'Tech and AI', science: 'Science', space: 'Space', climate: 'Climate', health: 'Health', security: 'Cyber security', aid: 'Aid', sport: 'Sport' };
 const ORG = { UNO: 'United Nations', EUR: 'European Union', HKG: 'Hong Kong', CYP: 'Cyprus' };
-export const nation = (code) => countryName(code) ?? ORG[code] ?? code;
+export const nation = (code, fr) => { const k = c?.S.countries?.list[code]; if (fr && k?.iso2) try { return new Intl.DisplayNames(['fr'], { type: 'region' }).of(k.iso2); } catch { /* the English name follows */ } return countryName(code) ?? ORG[code] ?? k?.name ?? code; };
 let c;
 export const connect = (context) => { c = context; };
 

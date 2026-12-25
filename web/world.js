@@ -20,6 +20,7 @@ function signLine(s) {
   if (s.stories?.length) return `<button class="sign" data-stories="${esc(s.stories.join(' '))}">${text}</button>`;
   if (s.place) return `<button class="sign" data-place="${esc(s.place)}">${text}</button>`;
   if (s.market) return `<button class="sign" data-market="${esc(s.market)}">${text}</button>`;
+  if (s.diary) return `<button class="sign" data-view-world="diary">${text}</button>`;
   if (s.law) return `<button class="sign" data-law-on="${s.law}">${text}</button>`;
   return s.url ? `<a class="sign" href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : `<p class="sign">${text}</p>`;
 }
@@ -83,12 +84,12 @@ export function nextDates(n = 4) {
   return l.length ? `<section class="sec"><h3>Coming up</h3>${l.map((e) => `<div class="line"><b>${esc(e.title)}</b><span class="soft">${soon(e.date)}${/in \d|to/.test(soon(e.date)) ? `, ${shortDate(e.date)}` : ''}</span></div>`).join('')}<button class="btn" data-view-world="ahead" style="margin-top:8px">All dates</button></section>` : '';
 }
 function aheadView() {
-  const all = dates(), k = c.S.aheadKind ?? 'all', n = c.S.moreAhead ?? 40, list = all.filter((e) => k === 'all' || e.kind === k).slice(0, n);
+  const all = dates(), k = c.S.aheadKind ?? 'all', n = c.S.moreAhead ?? 40, fits = (e) => (k === 'all' ? e.kind !== 'closed' || e.where.length > 9 : e.kind === k), list = all.filter(fits).slice(0, n);
   if (!all.length) return '<p class="empty">The calendar could not be loaded. Reload the page in a minute.</p>';
   const by = new Map(); for (const e of list) by.set(e.date, [...(by.get(e.date) ?? []), e]);
   return `<div class="chips scroll">${Object.entries(AHEAD).filter(([x]) => x === 'all' || all.some((e) => e.kind === x)).map(([x, l]) => `<button data-ahead="${x}" aria-pressed="${k === x}">${l}</button>`).join('')}</div>
     ${[...by].map(([d, l]) => `<h4 class="day">${new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', ...(d.slice(0, 4) !== String(new Date().getUTCFullYear()) ? { year: 'numeric' } : {}), timeZone: 'UTC' })}</h4>${l.map(dateRow).join('')}`).join('')}
-    ${all.filter((e) => k === 'all' || e.kind === k).length > n ? '<button class="btn" data-do="moreAhead" style="margin-top:12px">Show more</button>' : ''}
+    ${all.filter(fits).length > n ? '<button class="btn" data-do="moreAhead" style="margin-top:12px">Show more</button>' : ''}
     <p class="soft small sec">Dates can move: check the source before planning. <a href="${c.live}ahead.ics">Add to your calendar</a></p>`;
 }
 

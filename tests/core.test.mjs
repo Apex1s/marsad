@@ -248,3 +248,9 @@ test('pictures made in advance are the ones the site asks for', () => {
   const t = { id: 'a', method: 'change', lat: 33, lon: -8, km: 4 }, urls = wanted([t], { trackers: { a: { history: [{ date: '2026-12-01T11:00:00Z', items: ['one'] }, { date: '2026-12-11T11:00:00Z', items: ['two'] }] } }, events: [] });
   assert.equal(urls.length, 2); assert.match(urls[0], /768x768\.webp.*item=two/); assert.notEqual(pictureName(urls[0]), pictureName(urls[1]));
 });
+test('war words are told from trade talk and cyber crime', () => {
+  const s = (title) => isFight({ title, by: [] });
+  for (const x of ['Vessel struck as air attack kills two', 'US naval blockade tightens', 'Trois morts dans des affrontements']) assert.ok(s(x), x);
+  for (const x of ['US and China extend trade truce', 'Trade war hits farmers', 'Ransomware attack shuts hospital', 'Heart attacks fall in Japan']) assert.ok(!s(x), x);
+  assert.deepEqual(countrySigns({ stories: [], diary: Array(3).fill({ cat: 'Armed conflicts and attacks', where: ['COD'], date: '2026-12-20' }), outbreaks: [{ title: 'Ebola', date: ago(48), where: findCountries('Ebola, Democratic Republic of the Congo'), url: 'x' }] }).map((x) => [x.code, x.signs.length]), [['COD', 2]]);
+});

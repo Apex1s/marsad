@@ -3,7 +3,7 @@
 import { fold, weight } from './stories.js';
 import { findCountries, countryName } from './names.js';
 
-const FIGHT = /\b(air ?strikes?|strikes? (?:on|kill|hit|target)\w*|missiles?|drone (?:attack|strike)s?|shelling|bomb\w*|gunmen|clashes|offensive|invasion|ceasefire|truce|troops|militants?|insurgents?|hostages?|coup|war|warship|killed in (?:attack|clashes)|attaques?|frappes?|guerre|treve|cessez-le-feu)\b/;
+const FIGHT = /\b(?<!cyber[- ]?|heart |shark |panic |ransomware )attack(?:s|ed)?\b|\b(air ?strikes?|strikes? (?:on|in|near|against|kill|leave|hit|target|destroy)\w*|missiles?|drone strikes?|shelling|shelled|bomb(?:s|ed|er|ing|ings|ardment)?|gunmen|clashes|offensive|invasion|invaded|ceasefire|(?<!trade )truce|troops|militants?|insurgents?|rebels?|fighters|hostages?|coup|blockade|warship|military (?:action|operation|intervention)s?|attaques?|attentats?|frappes?|affrontements?|treve|cessez-le-feu|guerre)\b|\b(?<!trade |price |culture |tariff |cold |star )war\b(?! room| gaming| games?)/;
 export const isFight = (s) => FIGHT.test(fold(`${s.title} ${s.by.map((b) => b.title).join(' ')}`));
 const HOUR = 36e5, DAY = 864e5;
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -23,9 +23,12 @@ export function countrySigns(d, now = Date.now()) {
   const fresh = d.stories.filter((s) => now - new Date(s.date) < 48 * HOUR && !s.topics.includes('sport'));
   const fights = {};
   for (const s of fresh) if (isFight(s)) for (const w of s.where.slice(0, 2)) (fights[w] ??= []).push(s);
-  for (const [w, l] of Object.entries(fights)) {
-    const outlets = new Set(l.flatMap((s) => s.by.map((b) => b.site))).size;
-    if (l.length >= 3 && outlets >= 4) add(w, 'fight', `${many(l.length, 'story', 'stories')} about war, attacks or truces in 48 hours, from ${outlets} outlets`, { stories: l.sort((a, b) => weight(b, now) - weight(a, now)).slice(0, 3).map((s) => s.id) });
+  const log = {};
+  for (const e of d.diary ?? []) if (/armed conflict/i.test(e.cat)) for (const w of e.where) log[w] = (log[w] ?? 0) + 1;
+  for (const w of new Set([...Object.keys(fights), ...Object.keys(log)])) {
+    const l = fights[w] ?? [], outlets = new Set(l.flatMap((s) => s.by.map((b) => b.site))).size, noted = log[w] >= 3 ? `, and ${log[w]} entries in the diary of armed conflicts` : '';
+    if (l.length >= 3 && outlets >= 4) add(w, 'fight', `${many(l.length, 'story', 'stories')} about war, attacks or truces in 48 hours, from ${outlets} outlets${noted}`, { stories: l.sort((a, b) => weight(b, now) - weight(a, now)).slice(0, 3).map((s) => s.id) });
+    else if (noted) add(w, 'fight', `${log[w]} entries in the diary of armed conflicts since ${d.diary.at(-1).date}`, { diary: 1 });
   }
   const today = countNews(d.stories, now), days = Object.values(d.newsDays ?? {});
   if (days.length >= 5) for (const [w, n] of Object.entries(today)) {
@@ -37,7 +40,7 @@ export function countrySigns(d, now = Date.now()) {
   for (const [w, a] of Object.entries(d.advice ?? {})) {
     const recent = a.moved && now - new Date(a.moved.date) < 14 * DAY;
     if (recent) add(w, 'advice', `Travel warning ${a.moved.up ? 'raised' : 'lowered'} by ${a.moved.by} on ${a.moved.date}`, { url: a.url });
-    else if (a.us === 4 && a.ca === 3) add(w, 'advice', 'The United States and Canada both say: do not travel', { url: a.url });
+    else if (a.us === 4 && (a.ca === 3 || a.ca == null)) add(w, 'advice', a.ca === 3 ? 'The United States and Canada both say: do not travel' : 'The United States says: do not travel', { url: a.url });
   }
   for (const o of d.outages ?? []) add(o.code, 'web', `Internet disturbed on ${o.date}, seen by ${o.sources} measuring methods`, { url: o.url });
   for (const o of d.outbreaks ?? []) if (now - new Date(o.date) < 30 * DAY) for (const w of o.where) add(w, 'health', `WHO outbreak notice: ${o.title}`, { url: o.url });
@@ -66,7 +69,7 @@ export function laneSigns(d, now = Date.now()) {
     const seen = key && (d.places ?? []).find((e) => e.cat === 'shipping' && fold(e.name).includes(key));
     if (seen) signs.push({ kind: 'space', text: `${seen.name}: ${seen.text}`, place: seen.id });
     const oil = /hormuz|mandeb|suez/i.test(name) && d.markets?.find((m) => m.id === 'brent');
-    if (oil && signs.length) { const p = (oil.rows.at(-1)[1] / oil.rows.at(-11)[1] - 1) * 100; if (Math.abs(p) >= 6) signs.push({ kind: 'price', text: `Brent oil ${p < 0 ? 'fell' : 'rose'} ${Math.abs(p).toFixed(1)}% in ten trading days`, market: 'brent' }); }
+    if (oil && said.length >= 2) { const p = (oil.rows.at(-1)[1] / oil.rows.at(-11)[1] - 1) * 100; if (Math.abs(p) >= 6) signs.push({ kind: 'price', text: `Brent oil ${p < 0 ? 'fell' : 'rose'} ${Math.abs(p).toFixed(1)}% in ten trading days`, market: 'brent' }); }
     if (signs.length > 1) out.push({ lane: name, signs });
   }
   return out.sort((x, y) => y.signs.length - x.signs.length);

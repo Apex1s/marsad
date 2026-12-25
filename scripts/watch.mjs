@@ -140,7 +140,7 @@ async function european() {
   const out = [], seen = new Set();
   for (const [id, all] of [[162, true], [222, false]]) for (const i of itemsOf(await text(`https://eur-lex.europa.eu/EN/display-feed.rss?rssId=${id}`))) {
     const raw = tagOf(i, 'title'), m = /^CELEX:(\S+?):\s*(.+)$/.exec(raw);
-    if (!m || /^corrigendum/i.test(m[2]) || seen.has(m[1])) continue;
+    if (!m || /^(corrigendum|rectificatif)/i.test(m[2]) || seen.has(m[1])) continue;
     seen.add(m[1]);
     // “Commission Regulation (EU) 2026/1 of 5 May 2026 amending …” reads better as a kind and a subject.
     const p = /^((?:Council|Commission|Regulation|Directive|Decision|Political)[^]*?\d{4}\/\d+)(?: of the European Parliament and of the Council)? of \d+ \w+ \d{4},? (.+)$/.exec(m[2]);
@@ -157,7 +157,7 @@ async function british() {
 }
 async function united() {
   return itemsOf(await text('https://press.un.org/en/rss.xml')).map((i) => ({ title: tagOf(i, 'title'), url: tagOf(i, 'link'), date: nice(tagOf(i, 'pubDate')) }))
-    .filter((x) => x.date && /security council|sanctions committee|resolution/i.test(x.title)).map((x) => act({ by: 'UNO', kind: 'United Nations', ...x }));
+    .filter((x) => x.date && /security council|sanctions committee/i.test(x.title)).map((x) => act({ by: 'UNO', kind: 'United Nations', ...x }));
 }
 async function congress() {
   return itemsOf(await text('https://www.govinfo.gov/rss/plaw.xml')).map((i) => ({ raw: tagOf(i, 'title'), url: tagOf(i, 'link'), date: nice(tagOf(i, 'pubDate')) })).map((x) => ({ ...x, m: /^(Public Law \d+ - \d+) - (.+)$/.exec(x.raw) }))
@@ -206,16 +206,13 @@ async function centralBanks() {
   try { for (const [, d, m, y, said] of (await text('https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html')).matchAll(/<dt>\s*(\d\d)\/(\d\d)\/(\d{4})\s*<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)) if (/monetary policy meeting/.test(said) && /Day 2/.test(said) && !/non-monetary/.test(said)) out.push({ date: `${y}-${m}-${d}`, kind: 'bank', title: 'European Central Bank: interest rate decision', where: [], url: 'https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html', by: 'ECB' }); } catch (e) { console.log(`ahead, ECB: ${e.message}`); }
   return out;
 }
-const FIGURES = [[/^Employment Situation$/, 'US jobs report'], [/^Consumer Price Index$/, 'US inflation (CPI)'], [/^Gross Domestic Product$/, 'US economic growth (GDP)'], [/^Personal Income and Outlays$/, 'US spending and PCE inflation'], [/^Advance Monthly Sales for Retail/, 'US retail sales'], [/^U\.S\. International Trade in Goods and Services$/, 'US trade balance']];
+const FIGURES = [[50, 'US jobs report'], [10, 'US inflation (CPI)'], [53, 'US economic growth (GDP)'], [54, 'US spending and PCE inflation'], [9, 'US retail sales'], [51, 'US trade balance']];
 async function figures() {
   const out = [];
-  try {
-    const page = await text(`https://fred.stlouisfed.org/releases/calendar?od=asc&vs=${isoDay(Date.now())}&ve=${isoDay(Date.now() + 45 * DAY)}`);
-    let date = null;
-    for (const [, day, name] of page.matchAll(/font-weight: bold;">\s*\w+ (\w+ \d+, \d{4})\s*<|<a href="\/release[^"]*"[^>]*>\s*([^<]+?)\s*<\/a>/g)) {
-      if (day) { date = isoDay(+new Date(`${day} 12:00 UTC`)); continue; }
-      const hit = date && FIGURES.find(([re]) => re.test(name)); if (hit) out.push({ date, kind: 'figure', title: hit[1], where: ['USA'], url: 'https://fred.stlouisfed.org/releases/calendar', by: 'FRED' });
-    }
+  for (const [rid, title] of FIGURES) try {
+    const page = await text(`https://fred.stlouisfed.org/releases/calendar?rid=${rid}&od=asc&vs=${isoDay(Date.now())}&ve=${isoDay(Date.now() + 75 * DAY)}`);
+    for (const [, day] of page.matchAll(/font-weight: bold;">\s*\w+ (\w+ \d+, \d{4})\s*</g)) out.push({ date: isoDay(+new Date(`${day} 12:00 UTC`)), kind: 'figure', title, where: ['USA'], url: `https://fred.stlouisfed.org/releases/calendar?rid=${rid}`, by: 'FRED' });
+    await new Promise((ok) => setTimeout(ok, 300));
   } catch (e) { console.log(`ahead, US figures: ${e.message}`); }
   try {
     const d = await json(`https://api.beta.ons.gov.uk/v1/search/releases?limit=200&release-type=type-upcoming&fromDate=${isoDay(Date.now())}&toDate=${isoDay(Date.now() + 45 * DAY)}`);
@@ -293,7 +290,7 @@ export async function risk() {
 export function readTrade(pairs, sells, buys) {
   const iso = (id) => String(id).slice(2).toUpperCase(), out = {}, box = (c) => (out[c] ??= { x: 0, m: 0, to: {}, from: {} });
   for (const r of pairs) { const a = iso(r['Exporter Country ID']), b = iso(r['Importer Country ID']), v = r['Trade Value']; if (!COUNTRY_CODE.test(a) || !COUNTRY_CODE.test(b) || !(v > 0)) continue; box(a).x += v; box(b).m += v; out[a].to[b] = (out[a].to[b] ?? 0) + v; out[b].from[a] = (out[b].from[a] ?? 0) + v; }
-  const label = (s) => { const t = s.replace(/\s*\([^)]*\)/g, '').replace(/; parts and accessories/i, ' parts').replace(/;.*$/, '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const label = (s) => { const t = s.replace(/\s*\([^)]*\)/g, '').replace(/vehicles; parts and accessories/i, 'vehicle parts').replace(/; parts and accessories/i, ' parts').replace(/;.*$/, '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
   const goods = (rows, side) => { const by = {}; for (const r of rows) (by[iso(r[`${side} Country ID`])] ??= []).push([label(r.HS4), r['Trade Value']]); return by; };
   const S = goods(sells, 'Exporter'), B = goods(buys, 'Importer');
   const share = (o, total, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => [k, +((v / total) * 100).toFixed(1)]);

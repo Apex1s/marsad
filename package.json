@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Free, open satellite watch for ports, mines, energy sites and shipping lanes",
+  "description": "The world on one map: news, geopolitics, law, trade, markets and satellite images",
   "license": "MIT",
-  "scripts": { "test": "node --test tests/*.test.mjs", "daily": "node scripts/daily.mjs", "start": "python serve.py" },
+  "scripts": { "test": "node --test tests/*.test.mjs", "daily": "node scripts/daily.mjs", "site": "node scripts/site.mjs", "start": "python serve.py" },
   "engines": { "node": ">=22" }
 }
