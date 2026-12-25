@@ -108,7 +108,7 @@ export function judge(method, history) {
   if (past.length < 4) return { state: 'new', now };
   const typical = median(past);
   const spread = 1.4826 * median(past.map((v) => Math.abs(v - typical)));
-  const floor = { change: 4, vessels: Math.max(5, typical * 0.25), water: Math.max(0.1, typical * 0.12), heat: 3, green: typical * 0.15, bare: typical * 0.15 }[method];
+  const floor = { change: Math.max(6, typical), vessels: Math.max(5, typical * 0.25), water: Math.max(0.1, typical * 0.12), heat: 3, green: typical * 0.15, bare: typical * 0.15 }[method];
   const gap = now.value - typical;
   const unusual = Math.abs(gap) >= Math.max(floor, 2.5 * spread) && !(method === 'change' && gap < 0);
   return { state: unusual ? (gap > 0 ? 'up' : 'down') : 'normal', now, typical, gap };

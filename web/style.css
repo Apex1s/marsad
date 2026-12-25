@@ -129,7 +129,8 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; } thead th {
 details summary { cursor: pointer; font-weight: 600; }
 .links { font-size: 13px; overflow-wrap: anywhere; }
 
-dialog { border: 0; border-radius: 12px; padding: 24px 26px; width: min(620px, calc(100vw - 28px)); max-height: 86vh; color: var(--ink); }
+dialog { border: 0; border-radius: 12px; padding: 24px 26px; width: min(620px, calc(100vw - 28px)); max-height: 86vh; color: var(--ink); background: var(--paper); }
+dialog:focus { outline: none; }
 dialog::backdrop { background: #05040fb0; }
 dialog > * + * { margin-top: 14px; }
 kbd { font: 600 13px Archivo, sans-serif; background: var(--wash); border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; }

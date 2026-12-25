@@ -40,7 +40,7 @@ export function trust({ method, before, after }) {
   return { level: 'High', why: seen > 0.99 ? 'The whole frame was clear on both dates.' : `At least ${Math.round(seen * 100)}% of the frame was clear on each date.` };
 }
 
-const limits = (method) => ({
+export const limits = (method) => ({
   change: 'It shows that the ground looks different, not why. Crops, shadows and wet soil also count as change.',
   vessels: 'Small boats are missed. Platforms, buoys and radar echoes can be counted as ships.',
   water: 'Muddy, very shallow or salt-crusted ponds can be missed.',

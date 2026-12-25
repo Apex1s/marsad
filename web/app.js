@@ -3,7 +3,7 @@ import * as img from '../core/imagery.js';
 import { coverOnBoth } from '../core/analysis.js';
 import { METHODS, format, judge, loadOptical, loadVessels, compare, opticalReading, updateHistory } from '../core/measure.js';
 import { readQuestion } from '../core/ask.js';
-import { writeAnswer, longDate, numbersAgree } from '../core/report.js';
+import { writeAnswer, limits, longDate, numbersAgree } from '../core/report.js';
 import { $, $$, esc, safeUrl, shortDate, toast, store, download, lineChart } from './ui.js';
 import { CATS, createMap, points, nightShape, satelliteShapes } from './map.js';
 
@@ -272,6 +272,7 @@ function openPlace(id, fly = true) {
     ${h.length > 1 ? `<div><h3>History</h3>${lineChart(h, (v) => format(p.method, v), s.typical, true)}<p class="soft small">Choose a point to see that day’s image.</p></div>` : ''}
     ${lane?.length > 14 ? `<div><h3>${esc(laneFor(p))}: ships passing each day</h3>${lineChart(lane.map((r) => ({ date: r[0], value: r[1] })).filter((_, i, a) => (a.length - 1 - i) % 3 === 0), (v) => Math.round(v).toString())}<p class="soft small">IMF PortWatch, from ship transponders. The count above is a radar snapshot, so the two are not the same number.</p></div>` : ''}
     ${news.length ? `<div><h3>In the news</h3>${news.map(newsRow).join('')}</div>` : ''}
+    <p class="soft small">${esc(limits(p.method))}</p>
     <p class="soft small">${next ? `A satellite comes by about every ${every === 1 ? 'day' : `${every} days`}. Next look around ${shortDate(Math.max(+next, Date.now()))}${m.sensor === 'optical' ? ', if the sky is clear' : ''}.` : ''} ${t?.error ? esc(t.error) + '.' : ''} Contains modified Copernicus Sentinel data.</p>`);
   frame(p); if (fly) flyTo(p);
   history.replaceState(null, '', `#place=${encodeURIComponent(p.id)}`);
@@ -402,7 +403,7 @@ function drawResult(r, extra) {
   openSheet(r.headline, esc(r.text), `
     <div id="answer">${r.lines.map((l) => `<p>${esc(l)}</p>`).join('')}</div>
     ${slider(A, B, p)}
-    ${extra ? `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="marks" checked>${extra.mask ? 'Mark what changed, in orange' : 'Circle the ships that were counted'}</label>` : ''}
+    ${extra ? `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="marks" checked>${extra.mask ? 'Mark what changed, in bright blue' : 'Circle the ships that were counted'}</label>` : ''}
     <div class="box"><p><b>Confidence: ${r.trust.level.toLowerCase()}</b></p><p>${esc(r.trust.why)}</p><p class="soft">${esc(r.limits)}</p></div>
     ${T ? `<table><thead><tr><th>Ground clear on both dates</th><th>${fullDate(r.before.date)}</th><th>${fullDate(r.after.date)}</th></tr></thead><tbody>${T.map(([l, k]) => `<tr><td>${l}</td><td>${esc(format(k, r.before.table[k]))}</td><td>${esc(format(k, r.after.table[k]))}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="btns"><button class="btn main" data-do="save">Save report</button><button class="btn" data-do="keep">Watch this place</button><button class="btn" data-scene>Show on map</button><button class="btn" data-do="again">New dates</button>${LOCAL ? '<button class="btn" data-do="rewrite">Rewrite with local AI</button>' : ''}</div>
@@ -416,7 +417,7 @@ function marks({ mask, n, targets }) {
   if (mask) {
     const c = canvas(''); c.width = c.height = n;
     const x = c.getContext('2d'), im = x.createImageData(n, n);
-    for (let i = 0; i < mask.length; i++) if (mask[i]) im.data.set([255, 122, 26, 175], i * 4);
+    for (let i = 0; i < mask.length; i++) if (mask[i]) im.data.set([56, 225, 255, 165], i * 4);
     x.putImageData(im, 0, 0); $('.after', box).append(c);
   } else {
     [[box, targets[0]], [$('.after', box), targets[1]]].forEach(([el, list]) => {
@@ -495,12 +496,12 @@ function helpDialog() {
     <p>Marsad compares free images from the European Sentinel satellites. Colour images show about 10 metres per pixel and need a clear sky. Radar works at night and through cloud.</p>
     <p><b>Ask</b> in English or French, check the plan, then run it. The question is read by simple rules, not by a chatbot, so naming the place, the dates and what to measure gives the best result.</p>
     <h3>What each measure can and cannot tell you</h3>
-    <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(writeAnswer({ place: { name: '' }, method: k, before: { date: '2026-01-01', clear: 1, value: 0 }, after: { date: '2026-01-02', clear: 1, value: 0 }, change: null }).limits)}</li>`).join('')}</ul>
+    <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(limits(k))}</li>`).join('')}</ul>
     <p>A reading is marked unusual when it is far from that place’s own recent past. It never says why. This is not financial advice.</p>
     <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> ask &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>T</kbd> light or dark &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
     <p>Free data from Copernicus, Microsoft Planetary Computer, NASA, USGS, IMF PortWatch, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
     <button class="btn main" data-do="shut">Close</button>`;
-  d.showModal();
+  d.showModal(); d.scrollTop = 0; d.focus({ preventScroll: true });
 }
 
 // ---------- Events ----------

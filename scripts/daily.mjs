@@ -21,7 +21,7 @@ const save = async (name, data) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Raise this when the measuring rules change, so old and new readings are never mixed.
-const RULES = 3;
+const RULES = 4;
 async function readings(trackers, old) {
   const next = {};
   const queue = trackers.filter((t) => !only || only.includes(t.id));
@@ -48,8 +48,11 @@ async function readings(trackers, old) {
 }
 
 function events(trackers, state, old) {
-  // An alert stays only while the reading behind it still stands.
-  const stands = (e) => state[e.id]?.history.some((h) => h.date === e.date && h.value === e.value);
+  // An alert stays only while its reading still stands and would still be called unusual today.
+  const stands = (e) => {
+    const h = state[e.id]?.history ?? [], at = h.findIndex((x) => x.date === e.date && x.value === e.value);
+    return at >= 0 && judge(trackers.find((t) => t.id === e.id).method, h.slice(0, at + 1)).state === e.dir;
+  };
   const list = (old.events ?? []).filter((e) => (Date.now() - new Date(e.date)) / 864e5 < 45 && stands(e));
   for (const t of trackers) {
     const j = judge(t.method, state[t.id]?.history);
