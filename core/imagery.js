@@ -59,17 +59,22 @@ export const radarPasses = async (bbox, from, to, limit = 40) =>
   groupPasses((await search(S1, bbox, from, to, limit)).filter((i) => i.assets?.vv));
 
 const assets = (list) => list.map((a) => `&assets=${a}`).join('');
+// True colour with headroom, so bright desert, salt and roofs keep their detail.
+const colour = (pass) => {
+  const zero = new Date(pass.date) >= new Date('2022-01-25') ? 1000 : 0;
+  return `&assets=B04&assets=B03&assets=B02&rescale=${zero + 100},${zero + 6500}&color_formula=${encodeURIComponent('Gamma RGB 1.7 Saturation 1.15')}&nodata=0`;
+};
 export const pictureUrl = (pass, bbox, size = 640, item = 0) => {
   const base = `${ROOT}/data/v1/item/bbox/${bbox.join(',')}/${size}x${size}.png?collection=${pass.collection}&item=${pass.items[item]}`;
   return pass.collection === S1
     ? `${base}&assets=vv&asset_bidx=vv%7C1&rescale=0,600&nodata=0`
-    : `${base}&assets=visual&asset_bidx=visual%7C1,2,3&nodata=0`;
+    : `${base}${colour(pass)}`;
 };
 export const tileUrl = (pass, item = 0) => {
   const base = `${ROOT}/data/v1/item/tiles/WebMercatorQuad/{z}/{x}/{y}@2x.png?collection=${pass.collection}&item=${pass.items[item]}`;
   return pass.collection === S1
     ? `${base}&assets=vv&asset_bidx=vv%7C1&rescale=0,600&nodata=0`
-    : `${base}&assets=visual&asset_bidx=visual%7C1,2,3&nodata=0`;
+    : `${base}${colour(pass)}`;
 };
 
 // Reads every tile of a pass and joins them. The last plane is the validity mask.

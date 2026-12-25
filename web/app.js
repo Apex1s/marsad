@@ -1,5 +1,6 @@
 import { boxAround, isoDay, addDays, days } from '../core/geo.js';
 import * as img from '../core/imagery.js';
+import { coverOnBoth } from '../core/analysis.js';
 import { METHODS, format, judge, loadOptical, loadVessels, compare, opticalReading, updateHistory } from '../core/measure.js';
 import { readQuestion } from '../core/ask.js';
 import { writeAnswer, longDate, numbersAgree } from '../core/report.js';
@@ -181,7 +182,7 @@ function render() {
 function go(tab) {
   const was = S.tab;
   S.tab = tab; $('#body').scrollTop = 0; render();
-  if (tab === 'live' && was !== 'live') { S.back = S.base; setBase('night'); for (const l of ['sats', 'lanes', 'dark', 'quakes']) setLayer(l, true); render(); }
+  if (tab === 'live' && was !== 'live') { S.back = S.base; setBase('night'); $('#world').click(); for (const l of ['sats', 'lanes', 'dark', 'quakes']) setLayer(l, true); render(); }
   if (was === 'live' && tab !== 'live') { setBase(S.back ?? 'mosaic'); for (const l of ['sats', 'lanes', 'dark', 'quakes', 'hazards']) setLayer(l, false); }
   $('#skyline').hidden = tab !== 'live';
   drawLayers();
@@ -293,6 +294,7 @@ async function ask(text) {
   const plan = readQuestion(text, S.places.concat(S.mine), today());
   let options = plan.known.slice(0, 5);
   if (plan.coords) options = [{ id: 'point', name: `${plan.coords.lat}, ${plan.coords.lon}`, country: 'Coordinates', ...plan.coords, km: 4 }];
+  $('#q').value = '';
   openSheet('Finding the place', esc(text), `${steps(0)}<ul class="log"><li class="now">Looking for the place</li></ul>`);
   if (!plan.coords && plan.search && !options.length) {
     try {
@@ -306,7 +308,8 @@ async function ask(text) {
 function drawPlan(plan) {
   S.plan = plan;
   const p = plan.options[0];
-  const wide = (x) => (plan.method === 'vessels' && x ? Math.max(x.km, 10) : x?.km ?? 4);
+  // Ships need sea room, and a lake found by its dam needs more than the dam.
+  const wide = (x) => (!x ? 4 : plan.method === 'vessels' ? Math.max(x.km, 10) : plan.method === 'water' && /^osm/.test(x.id) ? Math.max(x.km, 8) : x.km);
   openSheet('Check the plan', esc(plan.text), `${steps(1)}
     ${p ? '' : `<p class="box">I could not tell which place you mean${plan.search ? ` by “${esc(plan.search)}”` : ''}. Type its name, or pick the spot on the map.</p>`}
     <form id="plan" class="form">
@@ -340,7 +343,9 @@ async function nearest(place, method, target, notAfter, notBefore, log, alive) {
     if (from > to) continue;
     const passes = (radar ? await img.radarPasses(box, from, to, 100) : await img.opticalPasses(box, from, to, 150, 70));
     const wanted = +new Date(`${target}T12:00:00Z`);
-    passes.sort((a, b) => Math.abs(a.time - wanted) + (a.cloud ?? 0) * 6e6 - Math.abs(b.time - wanted) - (b.cloud ?? 0) * 6e6);
+    // One more percent of cloud costs as much as eight hours further from the date.
+    const weight = (p) => Math.abs(p.time - wanted) + (p.cloud ?? 0) * 8 * 36e5;
+    passes.sort((a, b) => weight(a) - weight(b));
     for (const pass of passes.slice(0, 7)) {
       if (!alive()) return null;
       log.step(`Reading ${longDate(pass.date)}`);
@@ -372,8 +377,12 @@ async function runPlan() {
     await new Promise((r) => setTimeout(r, 30));
     const radar = METHODS[method].sensor === 'radar';
     const change = radar ? null : compare(a, b, place.km);
-    const side = (x) => ({ date: x.pass.date, items: x.pass.items, value: radar ? x.count : method === 'change' ? null : opticalReading(method, x, null, place.km).value, clear: radar ? x.coverage : x.info.clearShare, table: radar ? null : { water: x.info.waterKm2, green: x.info.greenKm2, bare: x.info.bareKm2, heat: x.info.hotspots } });
-    const result = { id: Date.now(), asked: new Date().toISOString(), text, method, place: { id: place.id, name: place.name, country: place.country ?? '', lat: place.lat, lon: place.lon, km: place.km }, before: side(a), after: side(b), change: change && { share: change.share, km2: change.km2 } };
+    const cover = radar ? null : coverOnBoth(a.info, b.info, place.km, a.scene.n);
+    const side = (x, k) => {
+      const table = cover && { ...cover[k], heat: x.info.hotspots };
+      return { date: x.pass.date, items: x.pass.items, value: radar ? x.count : table[method] ?? null, clear: radar ? x.coverage : x.info.clearShare, table };
+    };
+    const result = { id: Date.now(), asked: new Date().toISOString(), text, method, place: { id: place.id, name: place.name, country: place.country ?? '', lat: place.lat, lon: place.lon, km: place.km }, before: side(a, 'before'), after: side(b, 'after'), change: change && { share: change.share, km2: change.km2 } };
     Object.assign(result, writeAnswer(result));
     log.end();
     S.questions = [result, ...S.questions].slice(0, 100); store.set('questions', S.questions);
@@ -389,13 +398,13 @@ async function runPlan() {
 function drawResult(r, extra) {
   S.run++; S.result = r; S.current = null;
   const p = r.place, A = passOf({ method: r.method }, r.before), B = passOf({ method: r.method }, r.after);
-  const T = r.before.table && [['Open water', 'water'], ['Vegetation', 'green'], ['Bare or built', 'bare'], ['Hot spots', 'heat']];
+  const T = r.before.table && [['Open water', 'water'], ['Vegetation', 'green'], ['Bare or built', 'bare'], ...(r.method === 'heat' ? [['Hot spots', 'heat']] : [])];
   openSheet(r.headline, esc(r.text), `
     <div id="answer">${r.lines.map((l) => `<p>${esc(l)}</p>`).join('')}</div>
     ${slider(A, B, p)}
     ${extra ? `<label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="marks" checked>${extra.mask ? 'Mark what changed, in orange' : 'Circle the ships that were counted'}</label>` : ''}
     <div class="box"><p><b>Confidence: ${r.trust.level.toLowerCase()}</b></p><p>${esc(r.trust.why)}</p><p class="soft">${esc(r.limits)}</p></div>
-    ${T ? `<table><thead><tr><th>In the frame</th><th>${shortDate(r.before.date)}</th><th>${shortDate(r.after.date)}</th></tr></thead><tbody>${T.map(([l, k]) => `<tr><td>${l}</td><td>${esc(format(k, r.before.table[k]))}</td><td>${esc(format(k, r.after.table[k]))}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${T ? `<table><thead><tr><th>Ground clear on both dates</th><th>${fullDate(r.before.date)}</th><th>${fullDate(r.after.date)}</th></tr></thead><tbody>${T.map(([l, k]) => `<tr><td>${l}</td><td>${esc(format(k, r.before.table[k]))}</td><td>${esc(format(k, r.after.table[k]))}</td></tr>`).join('')}</tbody></table>` : ''}
     <div class="btns"><button class="btn main" data-do="save">Save report</button><button class="btn" data-do="keep">Watch this place</button><button class="btn" data-scene>Show on map</button><button class="btn" data-do="again">New dates</button>${LOCAL ? '<button class="btn" data-do="rewrite">Rewrite with local AI</button>' : ''}</div>
     <details><summary>Images used</summary><p class="links soft" style="margin-top:6px">${[...r.before.items, ...r.after.items].map(esc).join('<br>')}<br>Contains modified Copernicus Sentinel data, via Microsoft Planetary Computer.</p></details>`);
   if (extra) marks(extra);

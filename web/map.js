@@ -7,7 +7,7 @@ export const CATS = {
 const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
 const raster = (tiles, maxzoom, attribution) => ({ type: 'raster', tiles: [tiles], tileSize: 256, maxzoom, attribution });
 // Slightly dimmed: bright deserts and cloud are tiring next to dark panels.
-const SOFT = { 'raster-brightness-max': 0.86, 'raster-saturation': -0.08 };
+const SOFT = { 'raster-brightness-max': 0.76, 'raster-saturation': -0.35, 'raster-contrast': -0.05 };
 const empty = { type: 'FeatureCollection', features: [] };
 export const dailyTiles = (day) => `${GIBS}/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${day}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`;
 
@@ -34,14 +34,14 @@ export function createMap() {
         { id: 'mosaic', type: 'raster', source: 'mosaic', paint: SOFT },
         { id: 'daily', type: 'raster', source: 'daily', layout: { visibility: 'none' }, paint: SOFT },
         { id: 'night', type: 'raster', source: 'night', layout: { visibility: 'none' } },
-        { id: 'names', type: 'raster', source: 'names', paint: { 'raster-opacity': 0.8 } },
+        { id: 'names', type: 'raster', source: 'names', paint: { 'raster-opacity': 0.6 } },
         { id: 'dark', type: 'fill', source: 'dark', layout: { visibility: 'none' }, paint: { 'fill-color': '#03020f', 'fill-opacity': 0.5 } },
         { id: 'frame', type: 'line', source: 'frame', paint: { 'line-color': '#fff', 'line-width': 2 } },
         { id: 'orbits', type: 'line', source: 'orbits', layout: { visibility: 'none' }, paint: { 'line-color': '#9be8c7', 'line-opacity': 0.55, 'line-width': 1.2 } },
         { id: 'hazards', type: 'circle', source: 'hazards', layout: { visibility: 'none' }, paint: { 'circle-radius': 6, 'circle-color': '#ff5c39', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } },
         { id: 'quakes', type: 'circle', source: 'quakes', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['exponential', 1.8], ['get', 'mag'], 4, 4, 8, 24], 'circle-color': '#ffd23f', 'circle-opacity': 0.25, 'circle-stroke-color': '#ffd23f', 'circle-stroke-width': 1.5 } },
-        { id: 'clusters', type: 'circle', source: 'places', filter: ['has', 'point_count'], paint: { 'circle-color': '#fff', 'circle-radius': ['step', ['get', 'point_count'], 13, 5, 16, 12, 20] } },
-        { id: 'cluster-n', type: 'symbol', source: 'places', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Archivo'], 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': '#17143a' } },
+        { id: 'clusters', type: 'circle', source: 'places', filter: ['has', 'point_count'], paint: { 'circle-color': '#272c39', 'circle-stroke-color': '#a9b0c0', 'circle-stroke-width': 1.2, 'circle-radius': ['step', ['get', 'point_count'], 13, 5, 16, 12, 20] } },
+        { id: 'cluster-n', type: 'symbol', source: 'places', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Archivo'], 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': '#e4e6ed' } },
         { id: 'alert', type: 'circle', source: 'places', filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'alert'], 1]], paint: { 'circle-radius': 13, 'circle-color': color, 'circle-opacity': 0.28, 'circle-stroke-color': color, 'circle-stroke-width': 1.5 } },
         { id: 'places', type: 'circle', source: 'places', filter: ['!', ['has', 'point_count']], paint: { 'circle-radius': 6.5, 'circle-color': color, 'circle-stroke-color': '#0b0a24', 'circle-stroke-width': 1.5 } },
         { id: 'place-names', type: 'symbol', source: 'places', minzoom: 2.6, filter: ['!', ['has', 'point_count']], layout: { 'text-field': ['get', 'name'], ...text(13) }, paint: halo },

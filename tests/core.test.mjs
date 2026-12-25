@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { boxAround } from '../core/geo.js';
 import { readNpy } from '../core/npy.js';
 import { groupPasses } from '../core/imagery.js';
-import { describeOptical, compareOptical, findVessels } from '../core/analysis.js';
+import { describeOptical, compareOptical, coverOnBoth, findVessels } from '../core/analysis.js';
 import { judge, METHODS } from '../core/measure.js';
 import { readQuestion } from '../core/ask.js';
 import { readFeed } from '../scripts/rss.mjs';
@@ -61,6 +61,20 @@ test('cloud is left out instead of counted as change', () => {
   assert.ok(Math.abs(i.clearShare - 0.7) < 1e-9);
   assert.equal(compareOptical(a, b, describeOptical(a, 1), i, 1).share, 0);
 });
+test('a frame that mostly changed is reported as mostly changed', () => {
+  const green = ground('2025-01-01', (_, paint) => paint(0, 0, 100, 70, { B03: 1700, B04: 1450, B08: 4500, B11: 2600, SCL: 4 }));
+  const dry = ground('2026-01-01');
+  const a = describeOptical(green, 1), b = describeOptical(dry, 1);
+  assert.ok(compareOptical(green, dry, a, b, 1).share > 0.65);
+  const c = coverOnBoth(a, b, 1, 100);
+  assert.ok(Math.abs(c.before.green - 2.8) < 0.01 && c.after.green === 0);
+});
+test('cloud on one date does not change the compared areas', () => {
+  const sea = (_, paint) => paint(0, 0, 50, 100, { B03: 1600, B04: 1300, B08: 1100, B11: 1050, SCL: 6 });
+  const x = ground('2025-01-01', (s, paint) => { sea(s, paint); paint(0, 0, 30, 100, { SCL: 9 }); }), y = ground('2026-01-01', sea);
+  const c = coverOnBoth(describeOptical(x, 1), describeOptical(y, 1), 1, 100);
+  assert.equal(c.before.water, c.after.water);
+});
 test('snowfall is not counted as change', () => {
   const a = ground('2026-01-01');
   const b = ground('2026-02-01', (s, paint) => paint(0, 0, 100, 40, { B03: 8000, B04: 8000, B08: 7500, B11: 1800, SCL: 11 }));
@@ -86,6 +100,7 @@ test('unusual needs enough history and a real gap', () => {
   const h = (list) => list.map((value, i) => ({ value, date: `2026-01-${String(i + 1).padStart(2, '0')}` }));
   assert.equal(judge('vessels', h([20, 21])).state, 'new');
   assert.equal(judge('vessels', h([20, 22, 19, 21, 20, 23])).state, 'normal');
+  assert.equal(judge('vessels', h([335, 340, 330, 336, 334, 305])).state, 'normal');
   assert.equal(judge('vessels', h([20, 22, 19, 21, 20, 55])).state, 'up');
   assert.equal(judge('vessels', h([20, 22, 19, 21, 20, 3])).state, 'down');
 });

@@ -14,6 +14,8 @@ export function writeAnswer({ place, method, before, after, change }) {
       const size = p >= 15 ? 'Large' : p >= 5 ? 'Clear' : p >= 1.5 ? 'Small' : 'Almost no';
       headline = `${size} visible change at ${place.name}`;
       lines.push(`Between ${a} and ${b}, ${format('change', p)} of the clear land in view changed appearance, about ${change.km2.toFixed(2)} km².`);
+      const x = before.table?.green, y = after.table?.green;
+      if (x != null && Math.abs(y - x) > Math.max(0.3, change.km2 * 0.3)) lines.push(`Dense vegetation went from ${format('green', x)} to ${format('green', y)}, so part of this is ${y > x ? 'greening' : 'drying'} rather than building.`);
     }
   } else {
     const d = after.value - before.value;
@@ -35,7 +37,7 @@ export function trust({ method, before, after }) {
   const season = Math.min(apart, 12 - apart) >= 3;
   if (seen < 0.75) return { level: 'Low', why: `Cloud or missing data hid ${Math.round((1 - seen) * 100)}% of the frame on one date.` };
   if (season) return { level: 'Medium', why: 'The two dates fall in different seasons, so crops, shadows and soil moisture also differ.' };
-  return { level: 'High', why: `At least ${Math.round(seen * 100)}% of the frame was clear on both dates.` };
+  return { level: 'High', why: seen > 0.99 ? 'The whole frame was clear on both dates.' : `At least ${Math.round(seen * 100)}% of the frame was clear on each date.` };
 }
 
 const limits = (method) => ({

@@ -135,6 +135,9 @@ dialog > * + * { margin-top: 14px; }
 kbd { font: 600 13px Archivo, sans-serif; background: var(--wash); border: 1px solid var(--line); border-radius: 5px; padding: 1px 7px; }
 #toast { position: fixed; bottom: 92px; left: 50%; translate: -50% 0; background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 28px); z-index: 9; }
 #toast.on { opacity: 1; }
+body.sheet .maplibregl-ctrl-bottom-right { right: calc(456px + var(--gap)); bottom: 78px; }
+.maplibregl-ctrl-attrib-button { filter: invert(.82); }
+:root[data-theme=light] .maplibregl-ctrl-attrib-button { filter: none; }
 #skyline { position: fixed; top: 24px; left: calc(372px + var(--gap)*2); color: #fff; font-size: 24px; font-weight: 620; letter-spacing: -.02em; text-shadow: 0 1px 8px #000; pointer-events: none; }
 .maplibregl-ctrl-attrib { max-width: 420px; font: 11px Archivo, sans-serif; }
 .maplibregl-popup-content { border-radius: 8px; padding: 10px 13px; font: 15px/1.4 Archivo, sans-serif; color: var(--ink); background: var(--paper); max-width: 260px; }
@@ -150,7 +153,10 @@ kbd { font: 600 13px Archivo, sans-serif; background: var(--wash); border: 1px s
   #layers { right: 10px; left: 10px; top: 78px; width: auto; max-height: calc(53dvh - 90px); z-index: 3; }
   #world { display: none; }
   #sheet { inset: 0; width: auto; border-radius: 0; }
-  #skyline { left: 14px; top: 84px; font-size: 18px; }
+  body.sheet .maplibregl-ctrl-bottom-right { right: calc(456px + var(--gap)); bottom: 78px; }
+.maplibregl-ctrl-attrib-button { filter: invert(.82); }
+:root[data-theme=light] .maplibregl-ctrl-attrib-button { filter: none; }
+#skyline { left: 14px; top: 84px; font-size: 18px; }
   .maplibregl-ctrl-bottom-right { bottom: 47dvh; }
   nav button { padding-inline: 9px; min-height: 44px; }
 }

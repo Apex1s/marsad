@@ -13,6 +13,7 @@ export function describeOptical(scene, km) {
   const clear = new Uint8Array(size);
   const water = new Uint8Array(size);
   const hot = new Uint8Array(size);
+  const cover = new Uint8Array(size); // 1 water, 2 vegetation, 3 bare or built
   let nValid = 0, nClear = 0, nWater = 0, nGreen = 0, nBare = 0;
   for (let i = 0; i < size; i++) {
     if (!scene.valid[i]) continue;
@@ -23,14 +24,14 @@ export function describeOptical(scene, km) {
     if (s2 > 5000 && s2 > s1 * 1.15 && s2 > n * 1.5) hot[i] = 1;
     if (!CLEAR.has(SCL[i])) continue;
     clear[i] = 1; nClear++;
-    if ((g - n) / (g + n) > 0.05 && n < 2500) { water[i] = 1; nWater++; continue; }
+    if ((g - n) / (g + n) > 0.05 && n < 2500) { water[i] = 1; cover[i] = 1; nWater++; continue; }
     const ndvi = (n - r) / (n + r);
-    if (ndvi > 0.4) nGreen++; else if (ndvi < 0.2) nBare++;
+    if (ndvi > 0.4) { nGreen++; cover[i] = 2; } else if (ndvi < 0.2) { nBare++; cover[i] = 3; }
   }
   const a = pixelKm2(km, scene.n);
   const share = nClear ? nValid / nClear : 0; // scales clear ground up to the whole frame
   return {
-    clear, water, hot,
+    clear, water, hot, cover,
     coverage: nValid / size,
     clearShare: nClear / size,
     waterKm2: nWater * a * share,
@@ -67,14 +68,27 @@ export function compareOptical(before, after, a, b, km) {
     }
     diff[i] = s / names.length;
   }
+  // The bar may rise a little with haze, but not far: when most of the frame really changed, it must still show.
   const typical = median(sample.map((i) => diff[i]));
-  const limit = Math.max(0.12, typical * 4);
+  const limit = Math.min(0.14, Math.max(0.12, typical * 4));
   for (const i of both) if (diff[i] > limit) mask[i] = 1;
   // Single pixels are mostly noise and edge shifts.
   const kept = new Uint8Array(size);
   let count = 0;
   for (const c of components(mask, before.n, 5, size)) for (const i of c) { kept[i] = 1; count++; }
   return { mask: kept, share: count / both.length, km2: count * pixelKm2(km, before.n), compared: both.length / size };
+}
+
+// Land cover on both dates, using only ground seen clearly both times. Cloud on one date cannot fake a difference.
+export function coverOnBoth(a, b, km, n) {
+  const area = pixelKm2(km, n), out = [a, b].map(() => ({ water: 0, green: 0, bare: 0 }));
+  let seen = 0;
+  for (let i = 0; i < a.clear.length; i++) {
+    if (!a.clear[i] || !b.clear[i]) continue;
+    seen++;
+    [a, b].forEach((s, k) => { const c = s.cover[i]; if (c) out[k][c === 1 ? 'water' : c === 2 ? 'green' : 'bare'] += area; });
+  }
+  return { before: out[0], after: out[1], seen: seen / a.clear.length };
 }
 
 // Bright compact targets standing out from the surrounding sea in radar.

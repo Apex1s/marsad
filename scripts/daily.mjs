@@ -21,7 +21,7 @@ const save = async (name, data) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Raise this when the measuring rules change, so old and new readings are never mixed.
-const RULES = 2;
+const RULES = 3;
 async function readings(trackers, old) {
   const next = {};
   const queue = trackers.filter((t) => !only || only.includes(t.id));
