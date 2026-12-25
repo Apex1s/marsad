@@ -54,15 +54,18 @@ export function compareOptical(before, after, a, b, km) {
   const o1 = offsetFor(before.date), o2 = offsetFor(after.date);
   const step = Math.max(1, Math.floor(both.length / 20000));
   const sample = both.filter((_, k) => k % step === 0);
-  const gain = names.map((name) => {
+  // Sun and haze brighten every band together, so one shared and bounded correction is used.
+  // Correcting each band freely would hide a landscape that turned from green to dry.
+  const shift = median(names.map((name) => {
     const x = before.bands[name], y = after.bands[name];
     return median(sample.map((i) => Math.max(1, y[i] - o2))) / median(sample.map((i) => Math.max(1, x[i] - o1)));
-  });
+  }));
+  const gain = Math.min(1.25, Math.max(0.8, shift));
   const diff = new Float32Array(size);
   for (const i of both) {
     let s = 0;
     for (let k = 0; k < names.length; k++) {
-      const x = Math.max(1, before.bands[names[k]][i] - o1) * gain[k];
+      const x = Math.max(1, before.bands[names[k]][i] - o1) * gain;
       const y = Math.max(1, after.bands[names[k]][i] - o2);
       s += Math.abs(y - x) / (y + x + 600);
     }
