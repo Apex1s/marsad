@@ -295,7 +295,10 @@ async function ask(text) {
   if (plan.coords) options = [{ id: 'point', name: `${plan.coords.lat}, ${plan.coords.lon}`, country: 'Coordinates', ...plan.coords, km: 4 }];
   openSheet('Finding the place', esc(text), `${steps(0)}<ul class="log"><li class="now">Looking for the place</li></ul>`);
   if (!plan.coords && plan.search && !options.length) {
-    try { options = await geocode(plan.search); } catch { toast('Place search is not answering. Pick the spot on the map instead.'); }
+    try {
+      for (const words of plan.searches) options.push(...(await geocode(words)));
+      options = options.filter((o, i, l) => l.findIndex((x) => x.id === o.id) === i).slice(0, 8);
+    } catch { toast('Place search is not answering. Pick the spot on the map instead.'); }
   }
   if (run !== S.run) return;
   drawPlan({ ...plan, options });

@@ -18,7 +18,9 @@ export function writeAnswer({ place, method, before, after, change }) {
   } else {
     const d = after.value - before.value;
     const rel = before.value ? (d / before.value) * 100 : null;
-    const flat = method === 'vessels' || method === 'heat' ? Math.abs(d) < 3 : Math.abs(rel ?? 100) < 5;
+    // Counts jump about between passes, and tiny areas are within the error of the method.
+    const least = { vessels: Math.max(5, before.value * 0.25), heat: Math.max(3, before.value * 0.2) }[method] ?? Math.max(0.05, before.value * 0.05);
+    const flat = Math.abs(d) < least;
     headline = `${m.label} at ${place.name}: ${flat ? 'little difference' : d > 0 ? 'up' : 'down'}`;
     lines.push(`${format(method, before.value)} on ${a}, ${format(method, after.value)} on ${b}${rel != null && !flat ? ` (${rel > 0 ? '+' : '−'}${Math.abs(rel).toFixed(0)}%)` : ''}. ${m.says}.`);
     if (change?.share != null) lines.push(`Separately, ${format('change', change.share * 100)} of the clear land changed appearance.`);

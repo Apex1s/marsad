@@ -100,6 +100,8 @@ test('reads questions in English and French', () => {
   assert.deepEqual([r.known[0].id, r.method, r.before], ['tanger-med', 'vessels', '2026-09-25']);
   r = q('Al Massira dam water between March 2022 and November 2024');
   assert.deepEqual([r.search, r.method, r.before, r.after], ['al massira', 'water', '2022-03-01', '2024-11-01']);
+  assert.equal(r.searches[0], 'al massira dam');
+  assert.equal(q('Flaring at Hassi Messaoud since 2024').before, '2024-01-01');
   assert.deepEqual(q('flaring at 30.45, 47.33 last month').coords, { lat: 30.45, lon: 47.33 });
 });
 test('text from a language model may not add numbers', () => {
@@ -109,6 +111,8 @@ test('text from a language model may not add numbers', () => {
 test('answers state the measured values', () => {
   const side = (date, value) => ({ date, value, clear: 1 });
   const a = writeAnswer({ place: { name: 'X' }, method: 'vessels', before: side('2026-01-01', 10), after: side('2026-02-01', 20), change: null });
+  const quiet = (method, x, y) => writeAnswer({ place: { name: 'X' }, method, before: side('2026-01-01', x), after: side('2026-02-01', y), change: null }).headline;
+  assert.match(quiet('water', 0, 0.01), /little difference/); assert.match(quiet('vessels', 15, 18), /little difference/); assert.match(quiet('water', 40, 12), /down/);
   assert.match(a.headline, /up/); assert.match(a.lines[0], /10 on 1 January 2026, 20 on 1 February 2026 \(\+100%\)/);
 });
 test('reads headlines and drops unsafe links', () => {

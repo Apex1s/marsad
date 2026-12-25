@@ -16,6 +16,7 @@ const METHOD_WORDS = [
   ['bare', /\b(cleared|clearing|bare|stripped|deblai\w*|terrain nu)\b/],
   ['change', /\b(chang\w*|activity|activit\w*|construct\w*|built|building|expan\w*|progress\w*|new|chantier|travaux|evolu\w*)\b/],
 ];
+const KIND = /^(ponds?|lakes?|reservoirs?|dams?|lacs?|barrages?|forests?|forets?|anchorage)$/;
 const FILLER = /\b(show|me|satellite|satellites|imagery|images?|pictures?|photos?|of|the|a|an|has|have|had|is|are|was|were|been|there|any|visible|how|much|many|what|which|did|does|do|at|in|on|near|around|over|to|for|and|or|with|versus|vs|compared?|comparing|compare|between|from|since|until|before|after|now|today|recent\w*|latest|currently|happening|going|up|down|it|its|this|that|more|less|size|area|level|count|number|see|look|like|looks|can|you|please|activity|le|la|les|l|un|une|des|du|de|d|au|aux|a|en|dans|sur|pres|autour|est|ce|que|qu|qui|y|t|il|elle|ont|combien|montre|moi|depuis|entre|et|avant|apres|avec|quel\w*|quoi|comment|semaine|mois|annee|site|facility)\b/g;
 
 function toDay(text, today) {
@@ -40,7 +41,8 @@ function readDates(q, today) {
     return { before: a, after: b > today ? today : b, cut };
   }
   if ((m = take(new RegExp(`(?:since|depuis|after|apres|before|avant|from|in|en|vs|versus|against|than) (?:le |the )?(${DATE})`)))) {
-    const d = toDay(m[1], today);
+    // “Since 2024” starts in January; a bare year elsewhere means its middle.
+    const d = /^\d{4}$/.test(m[1]) && /since|depuis|from/.test(m[0]) ? `${m[1]}-01-01` : toDay(m[1], today);
     if (d && d < today) return { before: d, after: today, cut };
   }
   const UNIT = { day: 1, jour: 1, week: 7, semaine: 7, month: 30, mois: 30, year: 365, an: 365, annee: 365 };
@@ -71,7 +73,10 @@ export function readQuestion(text, places, today = isoDay(Date.now())) {
   const coords = point && Math.abs(point[1]) <= 90 && Math.abs(point[2]) <= 180 ? { lat: +point[1], lon: +point[2] } : null;
   let rest = q;
   for (const c of dates.cut) rest = rest.replace(c, ' ');
+  const tidy = (s) => s.replace(FILLER, ' ').replace(/[^\p{L}\d\- ]/gu, ' ').replace(/\s+/g, ' ').trim();
+  // “dam” or “lake” is part of the name on a map, so the first search keeps such words.
+  const full = tidy(METHOD_WORDS.reduce((s, [, re]) => s.replace(new RegExp(re.source, 'g'), (w) => (KIND.test(w) ? w : ' ')), rest));
   for (const [, re] of METHOD_WORDS) rest = rest.replace(new RegExp(re.source, 'g'), ' ');
-  rest = rest.replace(FILLER, ' ').replace(/[^\p{L}\d\- ]/gu, ' ').replace(/\s+/g, ' ').trim();
-  return { text, method, before: dates.before, after: dates.after, assumedDates: !!dates.assumed, known, coords, search: rest };
+  rest = tidy(rest);
+  return { text, method, before: dates.before, after: dates.after, assumedDates: !!dates.assumed, known, coords, search: rest, searches: [...new Set([full, rest])].filter(Boolean) };
 }
