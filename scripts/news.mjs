@@ -27,7 +27,7 @@ export async function readNews(old, places) {
   const unique = items.filter((n) => !seen.has(n.url) && seen.add(n.url));
   const stories = groupStories(unique, places);
   // Keep what matters most and what is newest, within a size a phone can load.
-  const keep = new Set([...stories].sort((a, b) => weight(b) - weight(a)).slice(0, 450).concat(stories.slice(0, 250)).map((s) => s.id));
+  const keep = new Set([...stories].sort((a, b) => weight(b) - weight(a)).slice(0, 450).concat(stories.slice(0, 250), stories.filter((s) => s.topics.includes('morocco') || s.topics.includes('fertilizer') || s.where.includes('MAR'))).map((s) => s.id));
   const texts = new Map(unique.map((n) => [n.url, n.text])); // used by the briefing only, never published
   return { file: { asof: new Date().toISOString(), sources: sources.sort((a, b) => a.site.localeCompare(b.site)), stories: stories.filter((s) => keep.has(s.id)) }, texts };
 }
