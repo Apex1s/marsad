@@ -4,6 +4,7 @@ import { store } from './ui.js';
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 export const SIZES = {
   small: { label: 'Qwen3.5 0.8B, 0.5 GB, English and French', name: 'Qwen3.5 0.8B', repo: 'unsloth/Qwen3.5-0.8B-GGUF', file: 'Qwen3.5-0.8B-Q4_K_M.gguf' },
+  medium: { label: 'Qwen3.5 2B, 1.3 GB, English and French, writes better', name: 'Qwen3.5 2B', repo: 'unsloth/Qwen3.5-2B-GGUF', file: 'Qwen3.5-2B-Q4_K_M.gguf' },
   large: { label: 'NVIDIA Nemotron 3 Nano 4B, 2.8 GB, English, for strong computers', name: 'NVIDIA Nemotron 3 Nano 4B', repo: 'nvidia/NVIDIA-Nemotron-3-Nano-4B-GGUF', file: 'NVIDIA-Nemotron3-Nano-4B-Q4_K_M.gguf' },
 };
 export const ai = { state: 'off', progress: 0, name: '', note: '' };
