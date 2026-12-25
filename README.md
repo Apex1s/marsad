@@ -49,7 +49,7 @@ To add a place for everyone, add a line to `data/trackers.json` and open a pull 
 
 ## Data and credits
 
-Copernicus Sentinel-1 and Sentinel-2, through [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) · [Sentinel-2 cloudless](https://s2maps.eu) by EOX, contains modified Copernicus Sentinel data 2016, CC BY 4.0 · ESA WorldCover, CC BY 4.0 · NASA GIBS and EONET · USGS · [IMF PortWatch](https://portwatch.imf.org) · [GDELT](https://www.gdeltproject.org) · [CelesTrak](https://celestrak.org) · © OpenStreetMap contributors, ODbL. Each source keeps its own terms.
+Copernicus Sentinel-1 and Sentinel-2, through [Microsoft Planetary Computer](https://planetarycomputer.microsoft.com) · [Sentinel-2 cloudless](https://s2maps.eu) by EOX, contains modified Copernicus Sentinel data 2016, CC BY 4.0 · ESA WorldCover, CC BY 4.0 · NASA GIBS and EONET · USGS · [IMF PortWatch](https://portwatch.imf.org) · [CelesTrak](https://celestrak.org) · © OpenStreetMap contributors, ODbL. Headlines link to their publishers' RSS feeds. Each source keeps its own terms.
 
 Bundled: MapLibre GL JS (BSD-3-Clause), satellite.js (MIT), Archivo (OFL 1.1). Licences are in `web/vendor/`.
 

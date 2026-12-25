@@ -32,11 +32,15 @@ const lands = new Map();
 export async function loadVessels(pass, place) {
   const box = boxAround(place.lat, place.lon, place.km);
   const key = box.join();
-  if (!lands.has(key)) {
+  // Keep hold of the promise: another place may push this entry out while the radar image loads.
+  let land = lands.get(key);
+  if (!land) {
     if (lands.size > 3) lands.delete(lands.keys().next().value);
-    lands.set(key, img.readLand(box).catch((e) => { lands.delete(key); throw e; }));
+    land = img.readLand(box).catch((e) => { lands.delete(key); throw e; });
+    lands.set(key, land);
   }
-  const found = findVessels(await img.readRadar(pass, box), await lands.get(key));
+  const [radar, mask] = await Promise.all([img.readRadar(pass, box), land]);
+  const found = findVessels(radar, mask);
   return { pass, ...found, ok: found.count != null && found.coverage >= MIN_SEEN };
 }
 export function compare(before, after, km) {

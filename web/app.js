@@ -431,7 +431,7 @@ function helpDialog() {
     <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(writeAnswer({ place: { name: '' }, method: k, before: { date: '2026-01-01', clear: 1, value: 0 }, after: { date: '2026-01-02', clear: 1, value: 0 }, change: null }).limits)}</li>`).join('')}</ul>
     <p>A reading is marked unusual when it is far from that place’s own recent past. It never says why. This is not financial advice.</p>
     <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> ask &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
-    <p>Free data from Copernicus, Microsoft Planetary Computer, NASA, USGS, IMF PortWatch, GDELT, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
+    <p>Free data from Copernicus, Microsoft Planetary Computer, NASA, USGS, IMF PortWatch, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
     <button class="btn main" data-do="shut">Close</button>`;
   d.showModal();
 }

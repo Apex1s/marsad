@@ -4,6 +4,7 @@ import path from 'node:path';
 import { updateHistory, judge, METHODS } from '../core/measure.js';
 import { get } from '../core/imagery.js';
 import { isoDay } from '../core/geo.js';
+import { readFeed } from './rss.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const out = path.resolve(process.argv[2] ?? path.join(root, 'data'));
@@ -56,36 +57,32 @@ function events(trackers, state, old) {
   return list.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 80);
 }
 
-const TOPICS = {
-  shipping: '("Strait of Hormuz" OR "Suez Canal" OR "Bab el-Mandeb" OR "Panama Canal") shipping',
-  ports: '("container port" OR "port congestion" OR "port terminal")',
-  fertilizer: '(phosphate OR fertilizer OR potash) (export OR price OR plant)',
-  metals: '("iron ore" OR "copper mine" OR aluminium) (output OR export OR mine)',
-  energy: '("LNG terminal" OR "oil terminal" OR refinery OR "gas flaring")',
-  battery: '(lithium OR nickel OR cobalt) (mine OR brine OR output)',
-  datacentres: '("data center" OR "data centre") (campus OR construction) AI',
+// Headlines come from the feeds publishers offer for this purpose: title, link and date only.
+const FEEDS = {
+  shipping: ['https://gcaptain.com/feed/', 'https://splash247.com/feed/'],
+  ports: ['https://www.porttechnology.org/feed/', 'https://container-news.com/feed/'],
+  fertilizer: ['https://www.worldfertilizer.com/rss/worldfertilizer.xml', 'https://www.fertilizerdaily.com/feed/'],
+  metals: ['https://www.mining.com/feed/', 'https://www.northernminer.com/feed/'],
+  energy: ['https://oilprice.com/rss/main', 'https://www.offshore-energy.biz/feed/'],
+  battery: ['https://www.mining.com/commodity/lithium/feed/', 'https://www.electrive.com/feed/'],
+  datacentres: ['https://www.datacenterdynamics.com/en/rss/', 'https://www.datacenterknowledge.com/rss.xml'],
 };
-async function news(old) {
+async function news(old = []) {
   const items = [];
-  for (const [cat, q] of Object.entries(TOPICS)) {
+  await Promise.all(Object.entries(FEEDS).flatMap(([cat, urls]) => urls.map(async (url) => {
+    const site = new URL(url).host.replace(/^www\./, '');
     try {
-      const u = new URL('https://api.gdeltproject.org/api/v2/doc/doc');
-      u.search = new URLSearchParams({ query: `${q} sourcelang:english`, mode: 'artlist', maxrecords: '25', format: 'json', timespan: '3d', sort: 'hybridrel' });
-      const { articles = [] } = await (await get(u, { timeout: 60000 }, 2)).json();
-      const seen = new Set();
-      for (const a of articles) {
-        const k = a.title?.toLowerCase().replace(/\W+/g, ' ').trim();
-        if (!k || seen.has(k) || !/^https?:/.test(a.url)) continue;
-        seen.add(k);
-        items.push({ cat, title: a.title.slice(0, 200), url: a.url, site: a.domain, date: a.seendate?.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d).*/, '$1-$2-$3T$4:$5:00Z') });
-      }
+      const r = await get(url, { timeout: 30000, headers: { 'user-agent': 'Marsad (https://github.com/Apex1s/marsad)' } }, 2);
+      const found = readFeed(await r.text()).filter((n) => Date.now() - new Date(n.date) < 10 * 864e5).slice(0, 15);
+      items.push(...found.map((n) => ({ cat, site, ...n })));
+      console.log(`news ${site}: ${found.length}`);
     } catch (e) {
-      console.log(`news ${cat}: ${e.message}`);
-      items.push(...(old ?? []).filter((n) => n.cat === cat));
+      console.log(`news ${site}: ${e.message}`);
+      items.push(...old.filter((n) => n.cat === cat && n.site === site));
     }
-    await wait(6000); // the service asks for at most one request every five seconds
-  }
-  return items;
+  })));
+  const seen = new Set();
+  return items.filter((n) => !seen.has(n.url) && seen.add(n.url)).sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 async function transits() {
   const from = isoDay(Date.now() - 100 * 864e5);

@@ -7,6 +7,7 @@ import { groupPasses } from '../core/imagery.js';
 import { describeOptical, compareOptical, findVessels } from '../core/analysis.js';
 import { judge, METHODS } from '../core/measure.js';
 import { readQuestion } from '../core/ask.js';
+import { readFeed } from '../scripts/rss.mjs';
 import { numbersAgree, writeAnswer } from '../core/report.js';
 
 const places = JSON.parse(fs.readFileSync(new URL('../data/trackers.json', import.meta.url)));
@@ -104,4 +105,9 @@ test('answers state the measured values', () => {
   const side = (date, value) => ({ date, value, clear: 1 });
   const a = writeAnswer({ place: { name: 'X' }, method: 'vessels', before: side('2026-01-01', 10), after: side('2026-02-01', 20), change: null });
   assert.match(a.headline, /up/); assert.match(a.lines[0], /10 on 1 January 2026, 20 on 1 February 2026 \(\+100%\)/);
+});
+test('reads headlines and drops unsafe links', () => {
+  const xml = `<rss><channel><title>Site</title><item><title><![CDATA[Ports &#8217;busy&#8217; & full]]></title><link>https://a.org/1</link><pubDate>Thu, 24 Dec 2026 10:00:00 +0000</pubDate></item>
+    <item><title>Bad</title><link>javascript:alert(1)</link><pubDate>Thu, 24 Dec 2026 10:00:00 +0000</pubDate></item><item><title>No date</title><link>https://a.org/2</link></item></channel></rss>`;
+  assert.deepEqual(readFeed(xml), [{ title: 'Ports ’busy’ & full', url: 'https://a.org/1', date: '2026-12-24T10:00:00.000Z' }]);
 });
