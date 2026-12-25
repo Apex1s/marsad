@@ -1,3 +1,8 @@
+import { countrySigns, laneSigns, isFight } from '../core/signals.js';
+import { readDiary, readElections, readRates, readTrade, unzipOne, readStata, codeBook } from '../scripts/watch.mjs';
+import { wanted } from '../scripts/pics.mjs';
+import { pictureName } from '../core/imagery.js';
+import zlibTest from 'node:zlib';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -193,4 +198,53 @@ test('a translation keeps every number', () => {
 test('a sentence may add one figure to the headlines, not several', () => {
   assert.ok(!tooManyFigures('Imports fell 15.4%, to 34.8 million tonnes', 'Imports fall 15.4%'));
   assert.ok(tooManyFigures('Imports fell 15.4%, urea 17.5% to 34.8 million tonnes', 'Imports fall 15.4%'));
+});
+
+const NOW = Date.now(), ago = (h) => new Date(NOW - h * 36e5).toISOString();
+const tale = (id, title, where, sites, h = 3) => ({ id, title, where, topics: ['world'], date: ago(h), nations: sites.length, by: sites.map((site) => ({ site, from: site, title, url: `https://${site}.org/${id}`, date: ago(h) })) });
+test('signs need several kinds of sources, and one story never counts twice', () => {
+  const stories = [tale('a', 'Missile strike hits port in Yemen', ['YEM'], ['A', 'B']), tale('b', 'Yemen truce talks stall', ['YEM'], ['C', 'D']), tale('c', 'Troops advance in Yemen', ['YEM'], ['E']), tale('d', 'Peru opens a new museum', ['PER'], ['A', 'B', 'C'])];
+  assert.ok(isFight(stories[0]) && !isFight(stories[3]));
+  const alone = countrySigns({ stories }); assert.equal(alone.length, 0);
+  const two = countrySigns({ stories, advice: { YEM: { us: 4, ca: 3, url: 'https://x.org' }, PER: { us: 2, ca: 1 } }, money: { YEM: { cur: 'YER', pct: -4.2, days: 7 } } });
+  assert.deepEqual(two.map((x) => x.code), ['YEM']); assert.deepEqual(two[0].signs.map((s) => s.kind), ['fight', 'advice', 'money']);
+  assert.match(two[0].signs[2].text, /YER lost 4.2%/);
+});
+test('a strait is flagged when ships and news agree', () => {
+  const day = (i) => new Date(NOW - i * 864e5).toISOString().slice(0, 10), rows = Array.from({ length: 90 }, (_, i) => [day(90 - i), i > 82 ? 40 : 100, 10]);
+  const stories = [tale('a', 'Tanker attacked in Strait of Hormuz', ['IRN'], ['A']), tale('b', 'Navy escorts ships through Hormuz', ['IRN'], ['B'])];
+  const l = laneSigns({ stories, transits: { 'Strait of Hormuz': rows, 'Dover Strait': rows } });
+  assert.equal(l.length, 1); assert.equal(l[0].lane, 'Strait of Hormuz'); assert.match(l[0].signs[0].text, /40 ships a day, 60% fewer/);
+});
+test('the diary keeps the sentence, its topic and its source', () => {
+  const l = readDiary("<!-- x -->\n'''Armed conflicts and attacks'''\n*[[Middle Eastern crisis (2023–present)|Middle Eastern crisis]]\n**[[2026 Strait of Hormuz crisis]]\n***A [[tanker (ship)|tanker]] is attacked while transiting the Strait of Hormuz, near [[Iran]]. [https://www.iranintl.com/en/1 (''Iran International'')]\n\n'''Sports'''\n*Short. [https://a.org (A)]", '2026-12-24');
+  assert.equal(l.length, 1);
+  assert.deepEqual([l[0].text, l[0].topic, l[0].site, l[0].cat, l[0].where], ['A tanker is attacked while transiting the Strait of Hormuz, near Iran.', '2026 Strait of Hormuz crisis', 'Iran International', 'Armed conflicts and attacks', ['IRN']]);
+});
+test('election dates are read with their country', () => {
+  const l = readElections('* 16 January: [[Elections in Nigeria|Nigeria]], [[2027 Nigerian general election|President, Senate and House of Representatives]]\n* 3 February: [[Elections in Fiji|Fiji]], [[a|Parliament]] and [[b|Constitutional referendum]]<ref>{{Cite web |title=x: y |url=https://a.b}}</ref>\n* Unknown: nothing', 2027);
+  assert.deepEqual(l.map((x) => [x.date, x.title, x.where[0]]), [['2027-01-16', 'Nigeria: President, Senate and House of Representatives', 'NGA'], ['2027-02-03', 'Fiji: Parliament and Constitutional referendum', 'FJI']]);
+});
+const book = codeBook({ list: { MAR: { name: 'Morocco', iso2: 'MA' }, USA: { name: 'United States', iso2: 'US' }, GNB: { name: 'Guinea-Bissau', iso2: 'GW' } } });
+test('policy rates report the last change', () => {
+  assert.equal(book.name('Guinea-Bissau'), 'GNB'); assert.equal(book.name('French Guiana'), null); assert.equal(book.name('The Bahamas'), null);
+  const d = (i) => new Date(NOW - i * 864e5).toISOString().slice(0, 10);
+  const l = readRates(`FREQ,"Frequency",REF_AREA,"Title, long",${d(4)},${d(3)},${d(2)},${d(1)}\nD,Daily,MA,"a, b",2.5,2.5,2.25,2.25\nM,Monthly,MA,x,1,1,1,1\nD,Daily,US,x,4,4,4,`, book);
+  assert.deepEqual(l.map((r) => [r.code, r.rate, r.was, r.since]), [['MAR', 2.25, 2.5, d(2)], ['USA', 4, null, d(4)]]);
+});
+test('a one-file zip opens', () => {
+  const body = Buffer.from('hello,world'), z = zlibTest.deflateRawSync(body), name = Buffer.from('a.csv'), h = Buffer.alloc(30), c = Buffer.alloc(46), e = Buffer.alloc(22);
+  h.writeUInt32LE(0x04034b50); h.writeUInt16LE(8, 8); h.writeUInt16LE(name.length, 26);
+  c.writeUInt32LE(0x02014b50); c.writeUInt16LE(8, 10); c.writeUInt32LE(z.length, 20); c.writeUInt16LE(name.length, 28);
+  e.writeUInt32LE(0x06054b50); e.writeUInt32LE(30 + name.length + z.length, 16);
+  assert.equal(unzipOne(Buffer.concat([h, name, z, c, name, e])).toString(), 'hello,world');
+});
+test('trade shares and dependence add up', () => {
+  const row = (a, b, v) => ({ 'Exporter Country ID': `xx${a}`, 'Importer Country ID': `xx${b}`, 'Trade Value': v });
+  const t = readTrade([row('aaa', 'bbb', 6e9), row('aaa', 'ccc', 2e9), row('bbb', 'aaa', 1e9), row('ccc', 'bbb', 8e9)], [{ ...row('aaa', 'x', 4e9), HS4: 'Cars' }], []);
+  assert.deepEqual(t.AAA.to, [['BBB', 75], ['CCC', 25]]); assert.deepEqual(t.AAA.sells, [['Cars', 50]]); assert.deepEqual(t.AAA.tied, [['BBB', 46.7], ['CCC', 20]]);
+});
+test('pictures made in advance are the ones the site asks for', () => {
+  const t = { id: 'a', method: 'change', lat: 33, lon: -8, km: 4 }, urls = wanted([t], { trackers: { a: { history: [{ date: '2026-12-01T11:00:00Z', items: ['one'] }, { date: '2026-12-11T11:00:00Z', items: ['two'] }] } }, events: [] });
+  assert.equal(urls.length, 2); assert.match(urls[0], /768x768\.webp.*item=two/); assert.notEqual(pictureName(urls[0]), pictureName(urls[1]));
 });

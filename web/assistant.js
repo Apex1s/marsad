@@ -2,6 +2,7 @@
 // Sentences about the news were written by open models in the job, and checked there. Nothing is improvised here.
 import { $, esc, safeUrl, shortDate } from './ui.js';
 import * as sv from './services.js';
+import * as wd from './world.js';
 import { plain, readQuestion, matchPlaces } from '../core/ask.js';
 import { searchStories, weight } from '../core/stories.js';
 import { findCountries } from '../core/names.js';
@@ -99,6 +100,37 @@ async function reply(text) {
   // Space
   if (/\b(launch\w*|rocket\w*|lancements?|fusees?)\b/.test(q)) { const l = sv.nextLaunches().slice(0, 4); if (l.length) return { text: L(`Next: ${l[0].name}, ${sv.launchTime(l[0])}${l[0].sure ? '' : ' (to confirm)'}.`, `Prochain : ${l[0].name}, ${new Date(l[0].date).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}${l[0].sure ? '' : ' (à confirmer)'}.`), html: `<ul>${l.slice(1).map((x) => `<li>${esc(x.name)}: ${sv.launchTime(x)}</li>`).join('')}</ul>`, sources: [src('The Space Devs', 'https://thespacedevs.com')] }; }
   if (/\b(solar storm|aurora\w*|geomagnetic|space weather|tempete solaire|aurores?)\b/.test(q)) { const k = await sv.loadKp(); if (k != null) return { text: sv.kpText(k), sources: [src('NOAA', 'https://www.swpc.noaa.gov')] }; }
+  // Geopolitics, law and trade
+  const data = S.watchData ?? {}, one = lands[0], here = one && sv.nation(one), profile = one ? `<div class="btns"><button class="btn" data-country="${one}">${esc(here)}: ${L('full profile', 'profil complet')}</button></div>` : '';
+  const go = (view, en, f) => `<div class="btns" style="margin-top:8px"><button class="btn" data-view-world="${view}">${L(en, f)}</button></div>`;
+  if (one && /\b(safe|travel advice|travel warning|dangerous|danger|visit|securite|sur de|voyager|conseils? aux voyageurs|dangereux)\b/.test(q) && data.advice?.[one]) {
+    const a = data.advice[one], us = [['', 'normal precautions', 'increased caution', 'reconsider travel', 'do not travel'], ['', 'précautions normales', 'prudence accrue', 'reconsidérer le voyage', 'ne pas voyager']][fr ? 1 : 0][a.us ?? 0], ca = [['usual precautions', 'high degree of caution', 'avoid non-essential travel', 'avoid all travel'], ['précautions habituelles', 'grande prudence', 'éviter tout voyage non essentiel', 'éviter tout voyage']][fr ? 1 : 0][a.ca ?? 0];
+    return { text: L(`${here}. ${[us && `The United States advises ${us} (level ${a.us} of 4)`, a.ca != null && `Canada: ${ca}`].filter(Boolean).join('. ')}.`, `${here}. ${[us && `Les États-Unis conseillent : ${us} (niveau ${a.us} sur 4)`, a.ca != null && `Canada : ${ca}`].filter(Boolean).join('. ')}.`), html: profile, note: L('Two governments’ view, written for their own citizens. Check your own country’s advice.', 'Avis de deux gouvernements pour leurs citoyens. Vérifiez aussi celui de votre pays.'), sources: a.url ? [src(L('Travel advice', 'Conseils aux voyageurs'), a.url)] : [] };
+  }
+  if (/\b(trade|trades?|exports?|imports?|sells?|buys?|suppliers?|customers?|depends?|dependent|commerce|exporte|importe|vend|achete|fournisseurs?|clients?|depend\w*)\b/.test(q) && one && !/\b(news|deal|war|talks|actualite\w*|accord|guerre)\b/.test(q)) {
+    const t = await wd.loadTrade().catch(() => null), k = t?.list[one];
+    if (k) { const top = (l, f) => l.slice(0, 3).map(([x, v]) => `${f ? x : sv.nation(x)} (${Math.round(v)}%)`).join(', '); return { text: L(`${here} sold goods worth $${sv.num(k.x, 0)} in ${t.year}, first ${top(k.sells, 1)}, mainly to ${top(k.to)}. It bought $${sv.num(k.m, 0)}, first from ${top(k.from)}.${k.tied.length ? ` The most dependent on it: ${top(k.tied)} of their whole trade.` : ''}`, `${here} : premiers clients en ${t.year} ${top(k.to)}. Premiers fournisseurs : ${top(k.from)}. Produits les plus vendus (noms en anglais) : ${top(k.sells, 1)}.${k.tied.length ? ` Les plus dépendants : ${top(k.tied)} de tout leur commerce.` : ''}`), html: profile, sources: [src('CEPII BACI, OEC', 'https://oec.world')], next: [L(`News about ${here}`, `Actualités ${here}`)] }; }
+  }
+  if (/\b(elections?|vote|calendar|calendrier|agenda|coming up|next (fed|ecb|central bank)|prochaine reunion|a venir|scrutin)\b/.test(q) && data.ahead?.length && !/\b(news|result\w*|won|actualite\w*|resultats?)\b/.test(q)) {
+    const kind = /election|vote|scrutin/.test(q) ? 'vote' : /fed|ecb|bank|bce|banque/.test(q) ? 'bank' : null, l = wd.dates().filter((e) => (!kind || e.kind === kind) && (!kind ? ['vote', 'bank', 'figure'].includes(e.kind) : true) && (!lands.length || lands.some((x) => e.where.includes(x)))).slice(0, 7);
+    if (l.length) return { text: L('Next dates I know:', 'Prochaines dates connues :'), html: `<ul>${l.map((e) => `<li><b>${new Date(e.date).toLocaleDateString(loc, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</b>: ${esc(e.title)}</li>`).join('')}</ul>${go('ahead', 'All dates', 'Toutes les dates')}`, note: L('Dates can move.', 'Les dates peuvent changer.'), sources: [...new Map(l.map((e) => [e.url, src(e.by, e.url)])).values()] };
+  }
+  if (/\b(new (laws?|rules?|sanctions|tariffs?)|laws?|legislation|sanctions|tariffs?|regulations?|decrees?|executive orders?|lois?|decrets?|reglement\w*|droits de douane)\b/.test(q) && data.rules?.length && !/\b(news|actualite\w*)\b/.test(q)) {
+    const tag = /sanction/.test(q) ? 'sanctions' : /tariff|douane|trade|commerce/.test(q) ? 'trade' : /tech|\bai\b|\bia\b|chip/.test(q) ? 'tech' : /energ|climat/.test(q) ? 'energy' : /financ|bank|tax|impot/.test(q) ? 'finance' : null;
+    const l = data.rules.filter((r) => (!tag || r.tags.includes(tag)) && (!lands.length || lands.some((x) => r.where.includes(x) || r.by === x))).slice(0, 6);
+    if (l.length) return { text: L(`Latest official texts${here ? ` concerning ${here}` : ''}:`, `Derniers textes officiels${here ? ` concernant ${here}` : ''} :`), html: l.map(wd.ruleRow).join('') + go('law', 'All new laws', 'Tous les textes'), note: L('US, EU, UK and UN texts of the last 45 days.', 'Textes des États-Unis, de l’UE, du Royaume-Uni et de l’ONU des 45 derniers jours.'), sources: [], next: here ? [L(`News about ${here}`, `Actualités ${here}`)] : [] };
+  }
+  if (/\b(chances?|odds|probabilit\w*|likely|likelihood|forecasters?|probable|pronostics?)\b/.test(q) && data.crowd?.length) {
+    const w = q.split(' ').filter((x) => x.length > 3 && !/chance|odds|probab|likel|forecast|what|quel|will|there|that|pronostic/.test(x)), l = data.crowd.map((m) => [m, w.filter((x) => plain(m.q).includes(x)).length]).filter(([m, n]) => (w.length ? n > 0 : true)).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([m]) => m);
+    if (l.length) return { text: L('What play-money forecasters say:', 'Ce que disent des prévisionnistes à argent fictif :'), html: `<ul>${l.map((m) => `<li>${esc(m.q)} <b>${m.p}%</b></li>`).join('')}</ul>`, note: L('An opinion of a crowd, not a fact.', 'L’opinion d’une foule, pas un fait.'), sources: l.map((m) => src(`Manifold: ${m.q}`, m.url)) };
+  }
+  if (/\b(signs?|signals?|hot ?spots?|tensions?|watch closely|risks?|risques?|signaux|points chauds)\b/.test(q) && data.signs) {
+    const l = one ? data.signs.countries.filter((x) => lands.includes(x.code)) : data.signs.countries.slice(0, 5);
+    if (l.length) return { text: L(one ? `${here} shows ${l[0].signs.length} signs at once:` : 'Where most kinds of sources move at once:', one ? `${here} : ${l[0].signs.length} signaux en même temps.` : 'Là où le plus de sources différentes bougent en même temps :'), html: `<ul>${(one ? l[0].signs.map((s) => esc(s.text)) : l.map((x) => `<b>${esc(sv.nation(x.code))}</b>: ${x.signs.length} ${L('signs', 'signaux')}`)).map((t) => `<li>${t}</li>`).join('')}</ul>${one ? profile : go('signs', 'See the signs', 'Voir les signaux')}`, note: L('It counts signs, it does not predict.', 'C’est un comptage, pas une prévision.'), sources: [] };
+    if (one) return { text: L(`${here} shows fewer than two signs right now.`, `${here} montre moins de deux signaux en ce moment.`), html: profile, sources: [] };
+  }
+  const rate = /\b(policy rate|interest rates?|key rate|taux directeur|central bank rate|fed rate)\b/.test(q) && (one ? data.rates?.find((r) => r.code === one) : /\b(ecb|bce|euro)\b/.test(q) ? data.rates?.find((r) => r.code === 'EUR') : /\bfed\b/.test(q) ? data.rates?.find((r) => r.code === 'USA') : null);
+  if (rate) return { text: L(`${rate.code === 'EUR' ? 'Euro area' : sv.nation(rate.code)}: ${rate.rate}% since ${shortDate(rate.since)}${rate.was != null ? `, before that ${rate.was}%` : ''}.`, `${rate.code === 'EUR' ? 'Zone euro' : sv.nation(rate.code)} : ${nf(rate.rate)} % depuis le ${new Date(rate.since).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}${rate.was != null ? `, avant ${nf(rate.was)} %` : ''}.`), sources: [src('BIS', 'https://data.bis.org/topics/CBPOL')] };
   // Unusual readings
   if (/\b(unusual|alerts?|anomal\w*|inhabituel\w*|alertes?|anormal\w*)\b/.test(q)) {
     const l = (S.state.events ?? []).filter((e) => c.placeById(e.id));
@@ -138,14 +170,14 @@ async function reply(text) {
     const asked = plain(term).split(/[^a-z0-9]+/).filter((x) => x.length > 2), page0 = plain(`${page?.title} ${page?.extract?.slice(0, 300)}`);
     if (page?.extract && asked.length && asked.filter((x) => page0.includes(x)).length >= Math.ceil(asked.length / 2)) { const x = page.extract.replace(/\s+/g, ' ').trim(); return { text: x.length > 520 ? `${x.slice(0, x.lastIndexOf(' ', 500))}…` : x, html: st.slice(0, 3).map(sv.storyRow).join(''), sources: [src(`Wikipedia: ${page.title}`, page.fullurl)], wiki: true }; }
   } catch { /* falls through to the honest answer */ }
-  return { text: L('I found nothing solid on that in my sources, so I will not guess. I can search recent news, prices, weather, countries, disasters, launches and satellite images.', 'Je n’ai rien trouvé de solide là-dessus dans mes sources, donc je ne vais pas deviner. Je peux chercher dans l’actualité, les prix, la météo, les pays, les catastrophes, les lancements et les images satellite.'), sources: [], next: [L('What’s new?', 'Quoi de neuf ?')] };
+  return { text: L('I found nothing solid on that in my sources, so I will not guess. I can search recent news, prices, weather, countries, trade, new laws, dates ahead, disasters and satellite images.', 'Je n’ai rien trouvé de solide là-dessus dans mes sources, donc je ne vais pas deviner. Je peux chercher dans l’actualité, les prix, la météo, les pays, le commerce, les nouveaux textes de loi, l’agenda, les catastrophes et les images satellite.'), sources: [], next: [L('What’s new?', 'Quoi de neuf ?')] };
 }
 
 // ---------- Conversation ----------
 export function open() {
   const { S } = c;
   S.chat ??= [];
-  const intro = `<p>Ask about the news, a country, a price, the weather or any place on Earth. En français aussi.</p><div class="chips">${['What’s new?', 'Latest on phosphate', 'Weather in Casablanca', 'Price of oil', '100 EUR to MAD', 'Ships a day in Hormuz', 'Inflation in Morocco', 'Has Jorf Lasfar changed since last year?'].map((t) => `<button data-hint="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
+  const intro = `<p>Ask about the news, a country, a price, the weather or any place on Earth. En français aussi.</p><div class="chips">${['What’s new?', 'Latest on phosphate', 'Weather in Casablanca', 'Price of oil', '100 EUR to MAD', 'Ships a day in Hormuz', 'Who does Morocco trade with?', 'New tariffs', 'Next elections', 'Where are tensions high?', 'Has Jorf Lasfar changed since last year?'].map((t) => `<button data-hint="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
   c.openSheet('Assistant', 'Answers from the sources in Marsad', `<div id="chat" aria-live="polite">${S.chat.length ? S.chat.map(turn).join('') : intro}</div>`, `<form id="follow"><label class="sr" for="fq">Your question</label><input id="fq" maxlength="300" autocomplete="off" placeholder="Ask a follow-up"><button class="btn main">Send</button></form>`);
   c.S.inChat = true;
   scroll();

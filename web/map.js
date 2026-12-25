@@ -26,7 +26,7 @@ export function createMap() {
         daily: raster(dailyTiles(isoDay(Date.now() - 864e5)), 9, 'NASA GIBS, NOAA-20 VIIRS'),
         night: raster(`${GIBS}/VIIRS_CityLights_2012/default/2012-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg`, 8, 'NASA Earth at Night'),
         names: raster('https://tiles.maps.eox.at/wmts/1.0.0/overlay_bright_3857/default/g/{z}/{y}/{x}.png', 14, '© OpenStreetMap contributors, overlay by EOX'),
-        dark: geo(), orbits: geo(), sats: geo(), quakes: geo(), hazards: geo(), alerts: geo(), newsdots: geo(), lanes: geo(), frame: geo(),
+        dark: geo(), orbits: geo(), sats: geo(), quakes: geo(), hazards: geo(), alerts: geo(), newsdots: geo(), signs: geo(), lanes: geo(), frame: geo(),
         places: geo({ cluster: true, clusterRadius: 34, clusterMaxZoom: 7 }),
       },
       layers: [
@@ -43,6 +43,8 @@ export function createMap() {
         { id: 'alerts', type: 'circle', source: 'alerts', layout: { visibility: 'none' }, paint: { 'circle-radius': ['match', ['get', 'level'], 'Red', 11, 7], 'circle-color': ['match', ['get', 'level'], 'Red', '#ff4d4d', '#ffa53a'], 'circle-opacity': 0.75, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } },
         { id: 'newsdots', type: 'circle', source: 'newsdots', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'n']], 1, 9, 9, 26], 'circle-color': '#6557d8', 'circle-opacity': 0.82, 'circle-stroke-color': '#cfc9ff', 'circle-stroke-width': 1 } },
         { id: 'news-n', type: 'symbol', source: 'newsdots', layout: { visibility: 'none', 'text-field': ['get', 'n'], 'text-font': ['Archivo'], 'text-size': 12, 'text-allow-overlap': true, 'symbol-sort-key': ['-', 0, ['get', 'n']] }, paint: { 'text-color': '#fff' } },
+        { id: 'signs', type: 'circle', source: 'signs', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 2, 9, 7, 24], 'circle-color': ['interpolate', ['linear'], ['get', 'n'], 2, '#e8c35a', 4, '#f0883e', 6, '#ef5b5b'], 'circle-opacity': 0.85, 'circle-stroke-color': '#0b0a24', 'circle-stroke-width': 1.5 } },
+        { id: 'signs-n', type: 'symbol', source: 'signs', layout: { visibility: 'none', 'text-field': ['get', 'n'], 'text-font': ['Archivo'], 'text-size': 12, 'text-allow-overlap': true }, paint: { 'text-color': '#1b1408' } },
         { id: 'clusters', type: 'circle', source: 'places', filter: ['has', 'point_count'], paint: { 'circle-color': '#272c39', 'circle-stroke-color': '#a9b0c0', 'circle-stroke-width': 1.2, 'circle-radius': ['step', ['get', 'point_count'], 13, 5, 16, 12, 20] } },
         { id: 'cluster-n', type: 'symbol', source: 'places', filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Archivo'], 'text-size': 13, 'text-allow-overlap': true }, paint: { 'text-color': '#e4e6ed' } },
         { id: 'alert', type: 'circle', source: 'places', filter: ['all', ['!', ['has', 'point_count']], ['==', ['get', 'alert'], 1]], paint: { 'circle-radius': 13, 'circle-color': color, 'circle-opacity': 0.28, 'circle-stroke-color': color, 'circle-stroke-width': 1.5 } },

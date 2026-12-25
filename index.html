@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Marsad: the world, from the news and from space</title>
-<meta name="description" content="World news from many countries, markets, disasters and satellite images on one map, with an open AI assistant. Free, no account.">
+<meta name="description" content="World news, geopolitics, new laws, trade, markets, disasters and satellite images on one map. Free, no account.">
 <meta name="theme-color" content="#0b0a24">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="web/icon-192.png">
 <link rel="icon" href="web/icon.svg" type="image/svg+xml">
 <script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem("marsad.theme"))||"dark"}catch{document.documentElement.dataset.theme="dark"}</script>
-<link rel="stylesheet" href="web/vendor/maplibre-gl.css">
 <link rel="stylesheet" href="web/style.css">
+<link rel="stylesheet" href="web/vendor/maplibre-gl.css" media="print" onload="this.media='all'">
+<!--early-->
 </head>
 <body>
 <div id="map" aria-label="World map"></div>
@@ -27,8 +28,9 @@
   <nav role="tablist" aria-label="Sections">
     <button role="tab" data-tab="today">Today</button>
     <button role="tab" data-tab="news">News</button>
-    <button role="tab" data-tab="places">Places</button>
+    <button role="tab" data-tab="world">World</button>
     <button role="tab" data-tab="markets">Markets</button>
+    <button role="tab" data-tab="places">Places</button>
     <button role="tab" data-tab="live">Live</button>
     <button role="tab" data-tab="mine">Mine<i id="badge" hidden></i></button>
   </nav>
@@ -57,8 +59,7 @@
 <dialog id="dialog" tabindex="-1"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="web/vendor/maplibre-gl.js"></script>
-<script src="web/vendor/satellite.min.js"></script>
+<script type="application/json" id="boot">null</script>
 <script type="module" src="web/app.js"></script>
 </body>
 </html>

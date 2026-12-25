@@ -7,6 +7,7 @@ import { writeAnswer, limits, longDate } from '../core/report.js';
 import { $, $$, esc, safeUrl, shortDate, toast, store, download, lineChart } from './ui.js';
 import { CATS, createMap, points, nightShape, satelliteShapes } from './map.js';
 import * as sv from './services.js';
+import * as wd from './world.js';
 import * as chat from './assistant.js';
 
 const REPO = 'https://github.com/Apex1s/marsad';
@@ -17,6 +18,7 @@ const S = {
   places: [], state: { trackers: {}, events: [] }, world: {}, news: null, countries: null, brief: null, words: store.get('words', []),
   newsFilter: { q: '', topic: 'all', where: '', lang: 'all', sort: 'top' }, conv: store.get('conv', { n: 100, from: 'EUR', to: 'MAD' }), versus: store.get('versus', ''), briefFr: store.get('briefFr', false), tab: 'today', find: '', only: 'all', open: new Set(['shipping', 'fertilizer']),
   mine: store.get('mine', []), watch: new Set(store.get('watch', [])), questions: store.get('questions', []),
+  lands: store.get('lands', []), worldView: store.get('worldView', 'signs'), seenAt: store.get('seenAt', null),
   off: new Set(store.get('off', [])), base: 'mosaic', layers: { names: true }, flat: store.get('flat', false), run: 0, pick: null, group: 'none',
 };
 const all = () => [...S.places, ...S.mine];
@@ -27,6 +29,7 @@ const saveMine = () => { if (!store.set('mine', S.mine)) toast('This browser wil
 
 // ---------- Data ----------
 async function json(url) { const r = await fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(20000) }); if (!r.ok) throw new Error(r.status); return r.json(); }
+const REMOTE = LOCAL ? LIVE : 'data/';
 async function newest(name, stamp) {
   const found = await Promise.allSettled([json(`data/${name}`), ...(LOCAL ? [json(LIVE + name)] : [])]);
   return found.filter((f) => f.status === 'fulfilled').map((f) => f.value).sort((a, b) => (stamp(a) < stamp(b) ? 1 : -1))[0];
@@ -34,10 +37,13 @@ async function newest(name, stamp) {
 
 // ---------- Map ----------
 let map, ready = false, popup;
-try { map = createMap(); } catch { $('#map').innerHTML = '<p style="color:#fff;padding:120px 24px;text-align:center">The map needs WebGL, which this browser has switched off. Places, readings and questions still work.</p>'; }
+function noMap() { $('#map').innerHTML = '<p style="color:#fff;padding:120px 24px;text-align:center">The map needs WebGL, which this browser has switched off. Places, readings and questions still work.</p>'; }
+const script = (url) => new Promise((ok, no) => { const el = document.createElement('script'); el.src = url; el.onload = ok; el.onerror = no; document.head.append(el); });
+let tracker;
 const src = (id, data) => ready && map.getSource(id)?.setData(data);
 const show = (id, on) => ready && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 function drawPlaces() {
+  if (!ready) return;
   src('places', points(all().filter((p) => !S.off.has(p.cat)).map((p) => ({ lon: p.lon, lat: p.lat, id: p.id, name: p.name, cat: p.cat, alert: ['up', 'down'].includes(statusOf(p).state) ? 1 : 0 }))));
 }
 function setBase(b) { S.base = b; for (const id of ['mosaic', 'daily', 'night']) show(id, id === b); }
@@ -70,17 +76,19 @@ function bubble(at, html) { popup?.remove(); popup = new maplibregl.Popup({ clos
 const liveOn = (id) => !!S.layers[id];
 function setLayer(id, on) {
   S.layers[id] = on;
-  for (const l of { sats: ['sats', 'sat-names', 'orbits'], newsdots: ['newsdots', 'news-n'] }[id] ?? [id]) show(l, on);
+  for (const l of { sats: ['sats', 'sat-names', 'orbits'], newsdots: ['newsdots', 'news-n'], signs: ['signs', 'signs-n'] }[id] ?? [id]) show(l, on);
   if (on) loadLive(id).catch(() => toast('That layer could not be loaded right now'));
 }
 const loaded = {};
 async function loadLive(id) {
+  if (!map && ['dark', 'sats'].includes(id)) return;
   if (id === 'dark') return src('dark', nightShape());
-  if (id === 'sats') { const s = satelliteShapes(S.world.orbits); src('sats', s.spots); return src('orbits', s.lines); }
+  if (id === 'signs') return src('signs', points(wd.signDots()));
+  if (id === 'sats') { await (tracker ??= script('web/vendor/satellite.min.js')); const s = satelliteShapes(S.world.orbits); src('sats', s.spots); return src('orbits', s.lines); }
   if (id === 'alerts') return src('alerts', points((S.world.hazards ?? []).map((h) => ({ lon: h.lon, lat: h.lat, title: h.title, level: h.level, kind: h.kind, url: h.url }))));
   if (id === 'newsdots') return src('newsdots', points(sv.newsDots()));
   if (id === 'lanes') return src('lanes', points(laneList().map((l) => ({ lon: l.at[1], lat: l.at[0], label: `${l.name}\n${l.now} ships a day` }))));
-  if (loaded[id] && Date.now() - loaded[id] < 6e5) return;
+  if (loaded[id] && Date.now() - loaded[id] < 6e5) return src(id, points(S[id] ?? []));
   if (id === 'quakes') {
     const d = await json('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson');
     S.quakes = d.features.map((f) => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], mag: f.properties.mag, place: f.properties.place, time: f.properties.time, url: f.properties.url }));
@@ -132,21 +140,25 @@ const VIEWS = {
     const fresh = S.lastVisit ? list.filter((e) => e.found > S.lastVisit) : [];
     const mine = all().filter((p) => S.watch.has(p.id) || p.cat === 'mine');
     const alerts = S.moreAlerts ? list : list.slice(0, 5);
-    const red = (S.world.hazards ?? []).filter((h) => h.level === 'Red'), top = sv.topStories(S.brief ? 5 : 8), launch = sv.nextLaunches()[0];
+    const red = (S.world.hazards ?? []).filter((h) => h.level === 'Red'), top = sv.topStories(S.brief ? 5 : 8);
     const words = S.words.map((w) => [w, sv.byWord(w)]).filter(([, l]) => l.length);
     const lead = top[0] ? top[0].title : !S.state.asof ? 'Data is on its way' : 'Here is today';
     return `${top[0] ? `<button class="leadbox" data-story="${esc(top[0].id)}"><span class="soft small">Most covered story now</span><span class="lead">${esc(lead)}</span><span class="soft">${esc(sv.coverage(top[0]))}, ${sv.ago(top[0].date)}</span></button>` : `<p class="lead">${lead}</p>`}
       ${red.length ? `<section class="sec"><h3>Red disaster alerts</h3>${red.slice(0, 3).map(sv.hazardRow).join('')}</section>` : ''}
+      ${wd.sinceHtml()}
+      ${wd.followed()}
       ${words.length ? `<section class="sec"><h3>Your topics</h3>${words.map(([w, l]) => `<h4>${esc(w)}</h4>${l.slice(0, 3).map(sv.storyRow).join('')}`).join('')}</section>` : ''}
       ${sv.briefHtml()}
-      ${top.length > 1 ? `<section class="sec"><h3>Top stories</h3>${top.slice(1).map(sv.storyRow).join('')}<button class="btn" data-tab="news" style="margin-top:10px">All ${sv.stories().length} stories</button></section>` : ''}
+      ${wd.closeWatch()}
+      ${top.length > 1 ? `<section class="sec"><h3>Top stories</h3>${top.slice(1).map(sv.storyRow).join('')}<button class="btn" data-tab="news" style="margin-top:10px">${S.partial ? 'All stories' : `All ${sv.stories().length} stories`}</button></section>` : ''}
+      ${wd.nextDates()}
       <section class="sec"><h3>Seen from space${list.length ? `: ${list.length} unusual` : ''}</h3><p class="soft small">${S.state.asof ? `${S.places.filter((p) => historyOf(p).length).length} of ${S.places.length} places have readings.${fresh.length ? ` ${fresh.length} new since your last visit.` : ''}${list.length ? '' : ' All are close to their usual level.'}` : 'Readings could not be loaded.'}</p>
       ${alerts.map(alertRow).join('')}${list.length > 5 ? `<button class="btn" style="margin-top:8px" data-do="alerts">${S.moreAlerts ? 'Show fewer' : `Show all ${list.length}`}</button>` : ''}</section>
       ${mine.length ? `<section class="sec"><h3>You are watching</h3>${mine.slice(0, 6).map(placeRow).join('')}</section>` : ''}
-      ${launch ? `<section class="sec"><h3>Next rocket launch</h3><p>${esc(launch.name)}<br><span class="soft">${sv.launchTime(launch)}${launch.sure ? '' : ', to confirm'}</span></p></section>` : ''}
       <section class="sec"><h3>Ask something</h3>${tryThese().map((t) => `<button class="tryit" data-askfor="${esc(t)}">${esc(t)}</button>`).join('')}</section>`;
   },
   news: () => sv.newsView(),
+  world: () => wd.worldView(),
   markets: () => sv.marketsView(),
   live() {
     const lanes = laneList();
@@ -160,7 +172,7 @@ const VIEWS = {
     const list = S.questions.filter((x) => !q || `${x.text} ${x.headline}`.toLowerCase().includes(q));
     const by = S.group === 'none' ? [['', list]] : [...Map.groupBy ? Map.groupBy(list, (x) => (S.group === 'place' ? x.place.name : METHODS[x.method].label)) : [['', list]]];
     const watched = all().filter((p) => S.watch.has(p.id) || p.cat === 'mine');
-    return `<h2>Topics you follow</h2><p class="soft small" style="margin:4px 0 8px">Matching stories appear first on Today.</p>
+    return `${S.lands.length ? `<h2>Countries you follow</h2><div class="chips">${S.lands.map((k) => `<button data-country="${k}">${esc(sv.nation(k))}</button>`).join('')}</div><h2 class="sec">Topics you follow</h2>` : '<h2>Topics you follow</h2>'}<p class="soft small" style="margin:4px 0 8px">Matching stories appear first on Today.</p>
       <form id="wordForm" class="inline"><label class="sr" for="word">Word to follow</label><input id="word" class="search" maxlength="40" placeholder="For example phosphate"><button class="btn main">Follow</button></form>
       <div class="chips">${S.words.map((w) => `<button data-unword="${esc(w)}" aria-label="Stop following ${esc(w)}">${esc(w)} ✕</button>`).join('')}</div>
       <h2 class="sec">Places you watch</h2>${watched.length ? watched.map(placeRow).join('') : '<p class="soft">None yet. Open a place and choose Watch, or add your own.</p>'}
@@ -169,7 +181,7 @@ const VIEWS = {
       <div class="chips">${[['none', 'Newest'], ['place', 'By place'], ['measure', 'By measure']].map(([k, l]) => `<button data-by="${k}" aria-pressed="${S.group === k}">${l}</button>`).join('')}</div>` : ''}
       ${by.map(([k, l]) => `${k ? `<h3 style="margin-top:16px">${esc(k)}</h3>` : ''}${l.map((x) => `<button class="row" data-question="${x.id}"><b>${esc(x.headline)}</b><span class="soft when">${shortDate(x.asked)}</span><span class="soft">${esc(x.text)}</span></button>`).join('')}`).join('') || ''}
       ${list.length ? '<div class="btns" style="margin-top:16px"><button class="btn" data-do="forget">Clear all questions</button></div>' : `<p class="empty">${S.questions.length ? 'No question matches.' : 'Comparisons you run are kept here, on this device only.'}</p>`}
-      <h2 class="sec">Take it with you</h2><p class="small">Free feeds that update by themselves:</p><ul class="small"><li><a href="${LIVE}alerts.xml" target="_blank" rel="noopener">Alerts</a>, for any news reader app</li><li><a href="${LIVE}launches.ics">Rocket launches</a>, for your calendar</li><li>Open data: <a href="${LIVE}news.json" target="_blank" rel="noopener">news</a>, <a href="${LIVE}state.json" target="_blank" rel="noopener">readings</a>, <a href="${LIVE}world.json" target="_blank" rel="noopener">markets and alerts</a></li></ul>
+      <h2 class="sec">Take it with you</h2><p class="small">Free feeds that update by themselves:</p><ul class="small"><li><a href="${LIVE}alerts.xml" target="_blank" rel="noopener">Alerts</a>, for any news reader app</li><li><a href="${LIVE}ahead.ics">Elections, central banks and key figures</a>, for your calendar</li><li><a href="${LIVE}launches.ics">Rocket launches</a>, for your calendar</li><li>Open data: <a href="${LIVE}news.json" target="_blank" rel="noopener">news</a>, <a href="${LIVE}state.json" target="_blank" rel="noopener">readings</a>, <a href="${LIVE}world.json" target="_blank" rel="noopener">markets and alerts</a>, <a href="${LIVE}watch.json" target="_blank" rel="noopener">signs, laws and dates</a></li></ul>
       <p class="soft small">On a phone, use “Add to home screen” to install Marsad like an app.</p>`;
   },
 };
@@ -192,21 +204,29 @@ function render() {
   const body = $('#body'), top = body.scrollTop, focus = document.activeElement?.id;
   body.innerHTML = VIEWS[S.tab]();
   body.scrollTop = top;
-  if (['find', 'findQ', 'findNews', 'convN'].includes(focus)) { const i = $(`#${focus}`); i?.focus(); try { i?.setSelectionRange(i.value.length, i.value.length); } catch { /* number fields have no selection */ } }
+  if (['find', 'findQ', 'findNews', 'findLaw', 'convN'].includes(focus)) { const i = $(`#${focus}`); i?.focus(); try { i?.setSelectionRange(i.value.length, i.value.length); } catch { /* number fields have no selection */ } }
 }
 function go(tab) {
   const was = S.tab;
   S.tab = tab; $('#body').scrollTop = 0; render();
-  if (tab === 'live' && was !== 'live') { S.back = S.base; setBase('night'); $('#world').click(); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes']) setLayer(l, true); render(); }
-  if (was === 'live' && tab !== 'live') { setBase(S.back ?? 'mosaic'); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes', 'hazards']) setLayer(l, false); }
-  if (tab === 'news' && was !== 'news') { newsMap(true); if (map && map.getZoom() > 4 && $('#sheet').hidden) $('#world').click(); }
-  if (was === 'news' && tab !== 'news') newsMap(false);
   $('#skyline').hidden = tab !== 'live';
-  drawLayers();
+  // The words appear first, the map follows.
+  setTimeout(() => {
+    if (S.tab !== tab) return;
+    showTabMap(); if (!$('#layers').hidden) drawLayers();
+  });
+}
+let mapFor = 'today';
+function showTabMap() {
+  const was = mapFor, tab = S.tab; if (!ready || was === tab) return; mapFor = tab;
+  if (was === 'live') { setBase(S.back ?? 'mosaic'); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes', 'hazards']) setLayer(l, false); }
+  if (was === 'news' || was === 'world') { setLayer(was === 'news' ? 'newsdots' : 'signs', false); if (tab !== 'news' && tab !== 'world') watched(true); }
+  if (tab === 'live') { S.back = S.base; setBase('night'); $('#world').click(); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes']) setLayer(l, true); render(); }
+  if (tab === 'news' || tab === 'world') { setLayer(tab === 'news' ? 'newsdots' : 'signs', true); watched(false); if (map.getZoom() > 4 && $('#sheet').hidden) $('#world').click(); }
 }
 
-// On the News tab the map shows where the stories are, instead of the watched places.
-function newsMap(on) { setLayer('newsdots', on); for (const l of ['clusters', 'cluster-n', 'alert', 'places', 'place-names']) show(l, !on); }
+// On News and World the map shows countries instead of the watched places.
+function watched(on) { for (const l of ['clusters', 'cluster-n', 'alert', 'places', 'place-names']) show(l, on); }
 
 // ---------- Layers ----------
 function drawLayers() {
@@ -214,13 +234,15 @@ function drawLayers() {
   $('#layers').innerHTML = `<fieldset><legend>Base image</legend>${[['mosaic', 'Cloud-free mosaic'], ['daily', `Yesterday’s Earth, ${shortDate(Date.now() - 864e5)}`], ['night', 'City lights']].map(([k, l]) => `<label><input type="radio" name="base" value="${k}" ${S.base === k ? 'checked' : ''}>${l}</label>`).join('')}
     <label><input type="checkbox" data-layer="names" ${S.layers.names ? 'checked' : ''}>Place names and borders</label></fieldset>
     <fieldset><legend>Places</legend>${Object.keys(CATS).filter(count).map((c) => `<label><input type="checkbox" data-cat="${c}" ${S.off.has(c) ? '' : 'checked'}><i class="dot" style="--c:${c === 'mine' ? 'var(--ink)' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${count(c)}</span></label>`).join('')}</fieldset>
-    <fieldset style="margin:0"><legend>Live</legend>${[['newsdots', 'News by country'], ['alerts', 'Disaster alerts'], ['sats', 'Satellites'], ['lanes', 'Ships a day'], ['quakes', 'Earthquakes'], ['hazards', 'All natural events'], ['dark', 'Day and night']].map(([k, l]) => `<label><input type="checkbox" data-layer="${k}" ${liveOn(k) ? 'checked' : ''}>${l}</label>`).join('')}</fieldset>`;
+    <fieldset style="margin:0"><legend>Live</legend>${[['newsdots', 'News by country'], ['signs', 'Signs by country'], ['alerts', 'Disaster alerts'], ['sats', 'Satellites'], ['lanes', 'Ships a day'], ['quakes', 'Earthquakes'], ['hazards', 'All natural events'], ['dark', 'Day and night']].map(([k, l]) => `<label><input type="checkbox" data-layer="${k}" ${liveOn(k) ? 'checked' : ''}>${l}</label>`).join('')}</fieldset>`;
 }
 
 // ---------- Right sheet ----------
 const passOf = (p, r) => ({ collection: METHODS[p.method ?? p].sensor === 'radar' ? 'sentinel-1-grd' : 'sentinel-2-l2a', items: r.items, date: r.date });
-const pictures = (pass, p, size, cls = '') => `<span class="${cls}" style="display:block">${pass.items.slice(0, 4).map((_, i) => `<img loading="lazy" alt="" src="${esc(img.pictureUrl(pass, boxAround(p.lat, p.lon, p.km), size, i))}">`).join('')}</span>`;
-const layersOf = (pass, p) => pass.items.slice(0, 4).map((_, i) => `<img alt="" crossorigin="anonymous" src="${esc(img.pictureUrl(pass, boxAround(p.lat, p.lon, p.km), 768, i))}">`).join('');
+const pictures = (pass, p, size, cls = '') => `<span class="${cls}" style="display:block">${pass.items.slice(0, 4).map((_, i) => photo(img.pictureUrl(pass, boxAround(p.lat, p.lon, p.km), size, i), 'loading="lazy" alt=""')).join('')}</span>`;
+// A picture saved in advance opens at once. If it is missing, the satellite archive cuts it out on demand.
+const photo = (url, more = '') => { const n = img.pictureName(url); return S.state.pics?.includes(n) ? `<img ${more} src="${REMOTE}pics/${n}.webp" data-far="${esc(url)}">` : `<img ${more} src="${esc(url)}">`; };
+const layersOf = (pass, p) => pass.items.slice(0, 4).map((_, i) => photo(img.pictureUrl(pass, boxAround(p.lat, p.lon, p.km), 768, i), 'alt="" crossorigin="anonymous"')).join('');
 const fullDate = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const slider = (a, b, p) => `<div class="compare">${layersOf(a, p)}<div class="after">${layersOf(b, p)}</div><div class="edge"></div><span class="tag l">${fullDate(a.date)}</span><span class="tag r">${fullDate(b.date)}</span><input type="range" min="0" max="100" value="50" aria-label="Slide between ${shortDate(a.date)} and ${shortDate(b.date)}"></div>`;
 
@@ -453,7 +475,7 @@ async function saveReport() {
   toast('Preparing the report');
   const real = $$('#sheet .compare img'), marksOf = $$('#sheet .compare canvas');
   $$('.compare img', copy).forEach((im, i) => {
-    try { const c = document.createElement('canvas'); c.width = real[i].naturalWidth; c.height = real[i].naturalHeight; c.getContext('2d').drawImage(real[i], 0, 0); im.src = c.toDataURL(); } catch { /* the picture keeps its web address */ }
+    try { const c = document.createElement('canvas'); c.width = real[i].naturalWidth; c.height = real[i].naturalHeight; c.getContext('2d').drawImage(real[i], 0, 0); im.src = c.toDataURL('image/webp', 0.9); im.removeAttribute('data-far'); } catch { /* the picture keeps its web address */ }
   });
   $$('.compare canvas', copy).forEach((c, i) => { const im = document.createElement('img'); im.src = marksOf[i].toDataURL(); im.hidden = marksOf[i].hidden; c.replaceWith(im); });
   const box = $('.compare', copy), after = $('.after', box);
@@ -501,18 +523,21 @@ function helpDialog() {
     <p>Marsad compares free images from the European Sentinel satellites. Colour images show about 10 metres per pixel and need a clear sky. Radar works at night and through cloud.</p>
     <p><b>The assistant</b> understands English and French. It finds the answer in the sources below and links them. It does not guess: when the sources have nothing, it says so.</p>
     <p><b>News</b> comes from ${S.news?.sources.length ?? 'many'} outlets. Headlines about the same event are grouped, and ranked by how many outlets and countries carry them. The sentences about them are written by NVIDIA Nemotron and translated by Qwen, two open models, from the outlets’ own words. Each one is checked for names, numbers, tense and causes, then confirmed in a second pass. Lines that fail are dropped. A mistake can still slip through, so the sources are always one tap away.</p>
+    <p><b>Signs</b> count how many kinds of independent sources show something about a country at the same time: fighting in the news, disaster alerts, travel warnings, internet, currency, new laws, elections, satellites. The rules are fixed and the same for every country. A sign says something moved, never what comes next.</p>
     <p><b>What is here:</b> right-click the map, or press the Here button and pick a spot.</p>
     <h3>What each measure can and cannot tell you</h3>
     <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(limits(k))}</li>`).join('')}</ul>
     <p>A reading is marked unusual when it is far from that place’s own recent past. It never says why. This is not financial advice.</p>
-    <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> assistant &nbsp; <kbd>N</kbd> news &nbsp; <kbd>W</kbd> what is here &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>T</kbd> light or dark &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
-    <p>Free data from Copernicus, Microsoft Planetary Computer, NASA, NOAA, USGS, GDACS, IMF, World Bank, US EIA, FRED, PortWatch, Open-Meteo, Wikipedia, The Space Devs, CoinGecko, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
+    <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> assistant &nbsp; <kbd>N</kbd> news &nbsp; <kbd>E</kbd> world &nbsp; <kbd>W</kbd> what is here &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>T</kbd> light or dark &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
+    <p>Free data from the US Federal Register, EUR-Lex, legislation.gov.uk, UN, WHO, UNHCR, BIS, CEPII and OEC, IODA, Manifold, Nager.Date, Wikipedia, US and Canadian travel advice, Caldara and Iacoviello, Copernicus, Microsoft Planetary Computer, NASA, NOAA, USGS, GDACS, IMF, World Bank, US EIA, FRED, PortWatch, Open-Meteo, Wikipedia, The Space Devs, CoinGecko, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
     <button class="btn main" data-do="shut">Close</button>`;
   d.showModal(); d.scrollTop = 0; d.focus({ preventScroll: true });
 }
 
 // ---------- Events ----------
+document.addEventListener('error', (e) => { const far = e.target.dataset?.far; if (far) { delete e.target.dataset.far; e.target.src = far; } }, true);
 const DO = {
+  listen(b) { b.classList.toggle('on', sv.listen()); }, moreSigns() { S.moreSigns = !S.moreSigns; render(); }, moreLaw() { S.moreLaw = (S.moreLaw ?? 25) + 40; render(); }, moreAhead() { S.moreAhead = (S.moreAhead ?? 40) + 60; render(); }, moreDiary() { S.moreDiary = true; render(); }, moreRates() { S.moreRates = !S.moreRates; render(); },
   alerts() { S.moreAlerts = !S.moreAlerts; render(); }, moreNews() { S.newsMore = (S.newsMore ?? 30) + 40; render(); }, chat: () => chat.open(),
   swap() { [S.conv.from, S.conv.to] = [S.conv.to, S.conv.from]; store.set('conv', S.conv); render(); },
   here() { pickOnMap((at) => sv.openSpot({ lat: at.lat, lon: at.lng })); },
@@ -560,7 +585,13 @@ document.addEventListener('click', (e) => {
   else if (d.view) { $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b)); d.view === 'play' ? drawFilm() : showReading(historyOf(S.current).length - 1); }
   else if (d.back) { const f = $('#plan'); f.before.value = addDays(f.after.value || today(), -d.back); }
   else if (d.hint) { $('#q').value = d.hint; hideHints(); $('#q').value = ''; chat.say(d.hint); }
-  else if (d.brief) { S.briefFr = d.brief === 'fr'; store.set('briefFr', S.briefFr); render(); }
+  else if (d.viewWorld) { S.worldView = d.viewWorld; store.set('worldView', S.worldView); if (S.tab !== 'world') go('world'); else { $('#body').scrollTop = 0; render(); } }
+  else if (d.themeLaw) { S.law.tag = d.themeLaw; S.moreLaw = 25; render(); }
+  else if (d.ahead) { S.aheadKind = d.ahead; S.moreAhead = 40; render(); }
+  else if (d.diary) { S.diaryCat = d.diary; render(); }
+  else if (d.stories) { const l = d.stories.split(' '); l.length === 1 ? sv.openStory(l[0]) : sv.openStories(l); }
+  else if (d.follow) { S.lands = S.lands.includes(d.follow) ? S.lands.filter((x) => x !== d.follow) : [...S.lands, d.follow].slice(-20); wd.saveLands(); sv.openCountry(d.follow); if (['today', 'mine'].includes(S.tab)) render(); toast(S.lands.includes(d.follow) ? 'Following. It now appears on Today.' : 'No longer following'); }
+  else if (d.brief) { speechSynthesis?.cancel(); S.briefFr = d.brief === 'fr'; store.set('briefFr', S.briefFr); render(); }
   else if (d.story) sv.openStory(d.story);
   else if (d.topic) { S.newsFilter.topic = d.topic; S.newsMore = 30; render(); }
   else if (d.country) sv.openCountry(d.country);
@@ -581,6 +612,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'find') { S.find = t.value; render(); }
   if (t.id === 'q') drawHints();
   if (t.id === 'frame') { stopFilm(); frameTo(+t.value); }
+  if (t.id === 'findLaw') { S.law.q = t.value; S.moreLaw = 25; render(); }
   if (t.id === 'findNews') { S.newsFilter.q = t.value; S.newsMore = 30; render(); }
   if (t.id === 'convN') { S.conv.n = Math.max(0, +t.value || 0); store.set('conv', S.conv); const x = sv.rate(S.conv.from, S.conv.to); $('#convOut').textContent = `${sv.num(S.conv.n * x, 2)} ${S.conv.to}`; }
   if (t.id === 'findQ') { S.findQ = t.value; render(); }
@@ -592,6 +624,7 @@ document.addEventListener('change', (e) => {
   if (t.name === 'base') setBase(t.value);
   if (t.id === 'newsWhere') { S.newsFilter.where = t.value; render(); }
   if (t.id === 'newsSort') { S.newsFilter.sort = t.value; render(); }
+  if (t.id === 'lawBy') { S.law.by = t.value; S.moreLaw = 25; render(); }
   if (t.id === 'newsLang') { S.newsFilter.lang = t.value; render(); }
   if (t.id === 'convFrom' || t.id === 'convTo') { S.conv[t.id === 'convFrom' ? 'from' : 'to'] = t.value; store.set('conv', S.conv); render(); }
   if (t.id === 'versus') { S.versus = t.value; store.set('versus', t.value); sv.openCountry(S.country); }
@@ -634,6 +667,11 @@ $('#q').addEventListener('keydown', (e) => {
 });
 $('#theme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? 'dark' : 'light'; store.set('theme', r.dataset.theme); };
 $('#sheet').addEventListener('toggle', (e) => {
+  const d = e.target, code = d.dataset?.trade ?? d.dataset?.ports;
+  if (code && d.open && !d.dataset.done) {
+    d.dataset.done = 1;
+    (d.dataset.trade ? wd.loadTrade().then((t) => wd.tradeHtml(code, t)) : wd.portsHtml(code)).then((h) => { $('div', d).innerHTML = h; }).catch(() => { $('div', d).innerHTML = '<p class="soft">This source is not answering right now.</p>'; delete d.dataset.done; });
+  }
   if (e.target.id !== 'placeWeather' || !e.target.open || e.target.dataset.done) return;
   const p = S.current, box = $('div', e.target); e.target.dataset.done = 1;
   sv.weatherAt(p.lat, p.lon).then((w) => { box.innerHTML = sv.weatherHtml(w); });
@@ -649,14 +687,15 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && !$('#dialog').open) { S.pick = null; if (map) map.getCanvas().style.cursor = ''; return $('#layers').hidden ? closeSheet() : $('#layersBtn').click(); }
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || $('#dialog').open) return;
-  const k = { '/': () => { go('places'); $('#find').focus(); }, a: () => chat.open(), n: () => go('news'), w: () => DO.here(), l: () => $('#layersBtn').click(), t: () => $('#theme').click(), g: () => $('#ground').click(), 0: () => $('#world').click(), '?': helpDialog }[e.key.toLowerCase()];
+  const k = { '/': () => { go('places'); $('#find').focus(); }, a: () => chat.open(), n: () => go('news'), e: () => go('world'), w: () => DO.here(), l: () => $('#layersBtn').click(), t: () => $('#theme').click(), g: () => $('#ground').click(), 0: () => $('#world').click(), '?': helpDialog }[e.key.toLowerCase()];
   if (k) { e.preventDefault(); k(); }
 });
-map?.on('click', async (e) => {
+function mapEvents() {
+map.on('click', async (e) => {
   if (S.pick) { const done = S.pick; S.pick = null; map.getCanvas().style.cursor = ''; return done(e.lngLat.wrap()); }
-  const f = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['places', 'clusters', 'newsdots', 'alerts', 'quakes', 'hazards', 'lanes', 'sats'] })[0];
+  const f = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['places', 'clusters', 'newsdots', 'signs', 'alerts', 'quakes', 'hazards', 'lanes', 'sats'] })[0];
   if (!f) return;
-  if (f.layer.id === 'newsdots') return sv.openCountry(f.properties.code);
+  if (f.layer.id === 'newsdots' || f.layer.id === 'signs') return sv.openCountry(f.properties.code);
   if (f.layer.id === 'alerts') return bubble(f.geometry.coordinates, `<b>${esc(f.properties.title)}</b><br>${esc(f.properties.level)} alert. <a href="${safeUrl(f.properties.url)}" target="_blank" rel="noopener">GDACS</a>`);
   const at = f.geometry.coordinates, p = f.properties;
   if (f.layer.id === 'places') openPlace(p.id);
@@ -668,7 +707,7 @@ map?.on('click', async (e) => {
 });
 // Hovering a place shows its reading without a click.
 let hover;
-map?.on('mousemove', 'places', (e) => {
+map.on('mousemove', 'places', (e) => {
   if (S.pick || !matchMedia('(hover: hover)').matches) return;
   const f = e.features[0], p = placeById(f.properties.id);
   if (!p || hover?.id === p.id) return;
@@ -676,27 +715,37 @@ map?.on('mousemove', 'places', (e) => {
   const s = statusOf(p);
   hover = { id: p.id, box: new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: 'hover' }).setLngLat(f.geometry.coordinates).setHTML(`<b>${esc(p.name)}</b><br>${s.now ? `${esc(METHODS[p.method].label)}: ${esc(format(p.method, s.now.value))}${isOdd(p) ? `<br><span class="${s.state}">${STATE_TEXT[s.state]}</span>` : ''}` : 'No reading yet'}`).addTo(map) };
 });
-map?.on('mouseleave', 'places', () => { hover?.box.remove(); hover = null; });
-map?.on('contextmenu', (e) => { e.preventDefault(); const at = e.lngLat.wrap(); sv.openSpot({ lat: at.lat, lon: at.lng }); });
-for (const l of ['places', 'clusters', 'newsdots', 'alerts', 'quakes', 'hazards', 'lanes', 'sats']) {
-  map?.on('mouseenter', l, () => { if (!S.pick) map.getCanvas().style.cursor = 'pointer'; });
-  map?.on('mouseleave', l, () => { if (!S.pick) map.getCanvas().style.cursor = ''; });
+map.on('mouseleave', 'places', () => { hover?.box.remove(); hover = null; });
+map.on('contextmenu', (e) => { e.preventDefault(); const at = e.lngLat.wrap(); sv.openSpot({ lat: at.lat, lon: at.lng }); });
+for (const l of ['places', 'clusters', 'newsdots', 'signs', 'alerts', 'quakes', 'hazards', 'lanes', 'sats']) {
+  map.on('mouseenter', l, () => { if (!S.pick) map.getCanvas().style.cursor = 'pointer'; });
+  map.on('mouseleave', l, () => { if (!S.pick) map.getCanvas().style.cursor = ''; });
+}
 }
 
 // ---------- Shared with the other modules, and refreshing ----------
-const ctx = { S, all, placeById, statusOf, json, openSheet, toast, frame, geocode, lanes: laneList, satellite: ask, loadLive, zoom: () => map?.getZoom() ?? 3, flyTo: (at, z) => flyTo(at, z) };
-async function loadData() {
-  const by = (x) => x?.asof ?? '';
-  const [state, news, world, brief, countries] = await Promise.all([newest('state.json', by), newest('news.json', by), newest('world.json', (w) => w.asof?.hazards ?? ''), newest('brief.json', by), S.countries ? null : newest('countries.json', by)]);
-  const known = new Set(sv.stories().map((x) => x.id)), first = !S.news;
-  if (state) S.state = state;
-  if (world) S.world = world;
-  if (brief) S.brief = brief;
-  if (countries) S.countries = countries;
-  if (news && news.asof !== S.news?.asof) S.news = news;
+const ctx = { live: LIVE, newest, S, all, placeById, statusOf, json, openSheet, toast, frame, geocode, lanes: laneList, satellite: ask, loadLive, zoom: () => map?.getZoom() ?? 3, flyTo: (at, z) => flyTo(at, z) };
+const FILES = { state: (x) => x.asof ?? '', news: (x) => x.asof ?? '', world: (x) => x.asof?.hazards ?? '', brief: (x) => x.asof ?? '', watch: (x) => x.asof?.all ?? '', countries: (x) => x.asof ?? '' };
+const KEY = { watch: 'watchData' };
+function take(name, x) {
+  if (!x) return false;
+  const k = KEY[name] ?? name, was = S[k];
+  if (was && !(name === 'news' && S.partial) && FILES[name](x) <= FILES[name](was) && was !== x && Object.keys(was).length > 2) return false;
+  S[k] = x; if (name === 'news') S.partial = !!x.partial;
+  return true;
+}
+// Each file is shown as soon as it lands, without waiting for the others.
+async function loadData(land) {
+  const known = new Set(sv.stories().map((x) => x.id)), first = !S.news || S.partial;
+  await Promise.all(Object.keys(FILES).filter((n) => n !== 'countries' || !S.countriesFresh).map(async (n) => { const x = await newest(`${n}.json`, FILES[n]).catch(() => null); if (n === 'countries' && x) S.countriesFresh = true; if (take(n, x)) land?.(n); }));
   S.checked = Date.now();
   clock();
   return first ? 0 : sv.stories().filter((x) => !known.has(x.id)).length;
+}
+// What this device saw last time, shown while the new files travel.
+async function loadKept(land) {
+  if (!('caches' in window)) return;
+  await Promise.all(Object.keys(FILES).map(async (n) => { const r = await caches.match(`data/${n}.json`, { ignoreSearch: true }).catch(() => null); if (r && !S.landed?.has(n) && take(n, await r.json().catch(() => null))) land(n); }));
 }
 const clock = () => { const at = S.news?.asof ?? S.state.asof; $('#asof').textContent = at ? `Updated ${sv.ago(at)}` : ''; };
 // New data arrives while the page is open. Reading is never interrupted: a button offers the new stories.
@@ -707,25 +756,36 @@ async function refresh() {
   if (n) { $('#fresh').hidden = false; $('#fresh').textContent = `${n} new ${n === 1 ? 'story' : 'stories'}`; }
   drawPlaces();
   if (S.tab === 'today' && !$('#body').scrollTop) render();
-  for (const l of ['alerts', 'lanes', 'newsdots']) if (liveOn(l)) loadLive(l);
+  for (const l of ['alerts', 'lanes', 'newsdots', 'signs']) if (liveOn(l)) loadLive(l);
 }
 setInterval(() => { clock(); refresh(); }, 6e4);
 document.addEventListener('visibilitychange', refresh);
 
 // ---------- Start ----------
-chat.connect(ctx); sv.connect(ctx);
-render(); drawLayers();
-const mapReady = new Promise((r) => (map ? map.once('style.load', () => { ready = true; map.setPadding(sideSpace()); r(); }) : r()));
-await document.fonts.load('14px Archivo').catch(() => {});
-S.places = await json('data/trackers.json').catch(() => { toast('The list of places could not be loaded. Reload the page.'); return []; });
+chat.connect(ctx); sv.connect(ctx); wd.connect(ctx);
+// The page itself carries the top of the news, so there is something to read before anything else loads.
+try { const b = JSON.parse($('#boot')?.textContent || 'null'); if (b) { take('news', { ...b.news, partial: true }); take('brief', b.brief); take('watch', b.watch); } } catch { /* the files follow */ }
+render(); clock();
 S.lastVisit = store.get('visit', null); store.set('visit', today());
-await loadData();
-render(); drawLayers();
-await mapReady;
-setGround(); drawPlaces();
-if (S.tab === 'live') for (const [k, on] of Object.entries(S.layers)) if (on) setLayer(k, true);
-const link = new URLSearchParams(location.hash.slice(1));
-if (link.get('place')) openPlace(link.get('place'));
+const leaving = () => { if (document.hidden) store.set('seenAt', Date.now()); };
+document.addEventListener('visibilitychange', leaving); addEventListener('pagehide', () => store.set('seenAt', Date.now()));
+let drawing;
+S.landed = new Set();
+const landed = (n, fresh = true) => { if (fresh) S.landed.add(n); cancelAnimationFrame(drawing); drawing = requestAnimationFrame(() => { if (!document.activeElement?.closest?.('#body input')) render(); clock(); if (n === 'state') drawPlaces(); }); };
+const kept = loadKept((n) => landed(n, false));
+json('data/trackers.json').then((l) => { S.places = l; landed('places'); drawPlaces(); drawLayers(); hash(); }, () => toast('The list of places could not be loaded. Reload the page.'));
+const files = loadData(landed);
+function hash() { const id = new URLSearchParams(location.hash.slice(1)).get('place'); if (id && !S.current) files.then(() => openPlace(id)); }
+async function startMap() {
+  try { await script('web/vendor/maplibre-gl.js'); await document.fonts.load('14px Archivo').catch(() => {}); map = createMap(); } catch { return noMap(); }
+  mapEvents();
+  await new Promise((ok) => map.once('style.load', ok));
+  ready = true; map.setPadding(sideSpace()); setGround(); drawPlaces(); showTabMap();
+  if (S.current) { frame(S.current); flyTo(S.current); }
+  for (const [k, on] of Object.entries(S.layers)) if (on) setLayer(k, true);
+}
+requestAnimationFrame(() => setTimeout(startMap));
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => { if (liveOn('sats')) loadLive('sats'); if (liveOn('dark')) loadLive('dark'); }, 5000);
+await Promise.all([kept, files]);
 refreshMine();

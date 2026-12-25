@@ -65,13 +65,13 @@ const colour = (pass) => {
   return `&assets=B04&assets=B03&assets=B02&rescale=${zero + 100},${zero + 6500}&color_formula=${encodeURIComponent('Gamma RGB 1.7 Saturation 1.15')}&nodata=0`;
 };
 export const pictureUrl = (pass, bbox, size = 640, item = 0) => {
-  const base = `${ROOT}/data/v1/item/bbox/${bbox.join(',')}/${size}x${size}.png?collection=${pass.collection}&item=${pass.items[item]}`;
+  const base = `${ROOT}/data/v1/item/bbox/${bbox.join(',')}/${size}x${size}.webp?collection=${pass.collection}&item=${pass.items[item]}`;
   return pass.collection === S1
     ? `${base}&assets=vv&asset_bidx=vv%7C1&rescale=0,600&nodata=0`
     : `${base}${colour(pass)}`;
 };
 export const tileUrl = (pass, item = 0) => {
-  const base = `${ROOT}/data/v1/item/tiles/WebMercatorQuad/{z}/{x}/{y}@2x.png?collection=${pass.collection}&item=${pass.items[item]}`;
+  const base = `${ROOT}/data/v1/item/tiles/WebMercatorQuad/{z}/{x}/{y}@2x.webp?collection=${pass.collection}&item=${pass.items[item]}`;
   return pass.collection === S1
     ? `${base}&assets=vv&asset_bidx=vv%7C1&rescale=0,600&nodata=0`
     : `${base}${colour(pass)}`;
@@ -112,3 +112,6 @@ export async function readLand(bbox, n = 1024) {
   }));
   return land;
 }
+
+// Short name of a picture, so a copy made in advance can be found again.
+export const pictureName = (url) => { let a = 5381, b = 52711; for (const c of url) { a = ((a * 33) ^ c.charCodeAt(0)) >>> 0; b = ((b * 31) ^ c.charCodeAt(0)) >>> 0; } return a.toString(36) + b.toString(36); };

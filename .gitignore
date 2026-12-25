@@ -9,3 +9,8 @@ data/launches.ics
 __pycache__/
 node_modules/
 _site/
+data/watch.json
+data/trade.json
+data/pulse.json
+data/ahead.ics
+data/pics/

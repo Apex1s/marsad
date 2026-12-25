@@ -6,6 +6,9 @@ export const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').to
 export const words = (s) => fold(s).replace(/['’]s\b/g, '').split(/[^\p{L}\d]+/u).filter((w) => w.length > 1 && !STOP.has(w)).map((w) => (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
 
 const TOPIC_WORDS = {
+  geopolitics: /\b(ceasefire|truce|sanctions?|nato|diplomat\w*|treaty|summit|missiles?|air ?strikes?|troops|invasion|nuclear (?:deal|talks|weapons?|programme|program)|security council|embass(?:y|ies)|foreign minist\w*|military|treve|cessez-le-feu|diplomat\w*|otan)\b/,
+  law: /\b(court|judges?|lawsuit|ruling|supreme court|legislation|new law|bill|parliament (?:passes|approves|adopts)|regulat(?:ion|ions|or|ors)|convicted|sentenced|tribunal|projet de loi|loi|justice|verdict)\b/,
+  trade: /\b(tariffs?|exports?|imports?|customs|trade (?:deal|war|talks|truce|pact|deficit|surplus|agreement)|supply chains?|freight|export controls?|douanes?|droits de douane|exportations?|importations?|commerce exterieur)\b/,
   fertilizer: /\b(phosphat\w*|fertili[sz]er\w*|potash|ammonia|urea|sulphur|sulfur|engrais|ocp)\b/,
   energy: /\b(oil|crude|opec|lng|gas prices?|natural gas|pipeline|refiner\w*|petrol\w*|petrole|gaz|solar power|wind farm|nuclear plant|electricity)\b/,
   metals: /\b(copper|iron ore|alumini?um|nickel|cobalt|lithium|mining|mines?|rare earths?|steel|gold prices?|cuivre|acier)\b/,

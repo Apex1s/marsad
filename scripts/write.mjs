@@ -8,7 +8,8 @@ const AFRICA = ['MAR', 'DZA', 'TUN', 'LBY', 'EGY', 'MRT', 'SEN', 'MLI', 'NER', '
 export const SECTIONS = [
   ['World', 'Monde', (s) => s.by.length > 1 && s.topics.includes('world'), 7],
   ['Morocco and Africa', 'Maroc et Afrique', (s) => s.where.slice(0, 2).some((c) => AFRICA.includes(c)), 6],
-  ['Economy, energy and trade', 'Économie, énergie et commerce', (s) => s.topics.some((t) => ['business', 'energy', 'metals', 'shipping', 'fertilizer'].includes(t)), 7],
+  ['Economy, energy and trade', 'Économie, énergie et commerce', (s) => s.topics.some((t) => ['business', 'energy', 'metals', 'shipping', 'fertilizer', 'trade'].includes(t)), 7],
+  ['Law and diplomacy', 'Droit et diplomatie', (s) => s.topics.some((t) => ['law', 'geopolitics'].includes(t)), 5],
   ['Science and technology', 'Sciences et technologies', (s) => s.topics.some((t) => ['tech', 'science', 'space', 'security', 'health', 'climate'].includes(t)), 6],
 ];
 const CHECK = 'You check a sentence against its source. Answer true only if everything in the sentence is stated in the source. Answer false if it turns a plan, a claim or a possibility into something that happened, adds a cause, swaps who did what to whom, or adds any detail.';
@@ -30,6 +31,7 @@ export function choose(stories, limit) {
 
 export async function writeLines(news, texts, old, most, minutes = 9) {
   const end = Date.now() + minutes * 6e4, late = (part) => Date.now() > end - minutes * 6e4 * part;
+  // On the first pass old lines are carried over. On the writing pass they are already in place.
   const before = new Map((old?.stories ?? []).filter((s) => s.line || s.no).map((s) => [s.id, s]));
   const source = (s) => [...new Set(s.by.slice(0, 5).flatMap((b) => [b.title, (texts.get(b.url) ?? '').slice(0, 320)]))].filter(Boolean).join(' | ');
   // A line is kept while its story still leads with the same headline. Tolls and outcomes change, and so must the line.
@@ -68,7 +70,7 @@ export async function writeLines(news, texts, old, most, minutes = 9) {
   });
   // Lines the second model had no time to read wait for the next run.
   for (const s of news.stories) if (fresh.has(s.id)) { delete s.line; kept--; }
-  console.log(`lines: ${kept} written, ${dropped} dropped, ${done} translated, ${news.stories.filter((s) => s.line).length} in all`);
+  if (most) console.log(`lines: ${kept} written, ${dropped} dropped, ${done} translated, ${news.stories.filter((s) => s.line).length} in all`);
   news.writer = MODELS.writer.name; news.translator = MODELS.translator.name;
   return { kept, dropped };
 }

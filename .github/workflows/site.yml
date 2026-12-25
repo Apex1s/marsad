@@ -1,5 +1,6 @@
 name: Site
-# Twice a day: satellite readings, news, markets and the written briefing. Fresh.yml refreshes the rest every hour.
+# Twice a day: satellites and their pictures, on top of everything else. Fresh.yml refreshes the rest every half hour.
+# The news goes online first. The sentences written by the open models follow a few minutes later.
 on:
   schedule:
     - cron: "23 4 * * *"
@@ -18,17 +19,19 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  build:
+  site:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    outputs:
-      public: ${{ steps.repo.outputs.public }}
+    timeout-minutes: 75
     permissions:
       contents: write   # keeps the data on the data branch
       actions: write    # keeps the schedules switched on
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://apex1s.github.io/marsad/
     env:
       MODE: ${{ inputs.mode || 'full' }}
-      WRITE: '1'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -42,44 +45,66 @@ jobs:
       - name: Get the data so far
         run: |
           if git ls-remote --exit-code --heads origin data > /dev/null; then
-            git fetch --depth=1 origin data
-            for f in state news world countries brief; do git show "FETCH_HEAD:$f.json" > "data/$f.json" 2>/dev/null || rm -f "data/$f.json"; done
+            git fetch -q --depth=1 origin data
+            for f in state news world countries brief watch pulse trade; do git show "FETCH_HEAD:$f.json" > "data/$f.json" 2>/dev/null || rm -f "data/$f.json"; done
           fi
+          mkdir -p data/pics
+          if git ls-remote --exit-code --heads origin pics > /dev/null; then git fetch -q --depth=1 origin pics && git archive FETCH_HEAD | tar x -C data/pics; fi
+      - name: Collect
+        env:
+          STAGE: collect
+          TEXTS: ${{ runner.temp }}/texts.json
+        run: node scripts/daily.mjs
+      - name: Keep the data
+        run: |
+          cat > "$RUNNER_TEMP/keep.sh" <<'X'
+          # keep.sh <branch> <folder>: replaces the branch by the files of a folder
+          cd "$2" && rm -rf .git && git init -q -b "$1"
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Data of $(date -u +%FT%H:%M)"
+          git push -q -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$1"
+          rm -rf .git
+          X
+          mkdir "$RUNNER_TEMP/data" && cp data/*.json "$RUNNER_TEMP/data/" && rm "$RUNNER_TEMP/data/trackers.json"
+          bash "$RUNNER_TEMP/keep.sh" data "$RUNNER_TEMP/data"
+          if [ "$MODE" != quick ] && [ -n "$(ls data/pics)" ]; then bash "$RUNNER_TEMP/keep.sh" pics "$PWD/data/pics"; fi
+          node scripts/site.mjs
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.repo.outputs.public == 'true'
+        with:
+          name: first
+          path: _site
+      - uses: actions/deploy-pages@v4
+        if: steps.repo.outputs.public == 'true'
+        with:
+          artifact_name: first
+      - name: Keep the schedules on
+        # Runs are free for public repositories only, so the frequent ones stay off while this one is private.
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/site.yml/enable"
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/fresh.yml/${{ steps.repo.outputs.public == 'true' && 'enable' || 'disable' }}" || true
       - name: Keep the open models between runs
         uses: actions/cache@v4
         with:
           path: ~/llm
           key: models-nemotron3nano4b-qwen35-4b
-      - name: Collect, then write with NVIDIA Nemotron and Qwen
-        run: node scripts/daily.mjs
-      - name: Keep the data
+      - name: Write with NVIDIA Nemotron, check and translate with Qwen
+        id: write
+        continue-on-error: true
+        env:
+          STAGE: write
+          TEXTS: ${{ runner.temp }}/texts.json
         run: |
-          mkdir "$RUNNER_TEMP/data" && cp data/*.json "$RUNNER_TEMP/data/" && rm "$RUNNER_TEMP/data/trackers.json"
-          cd "$RUNNER_TEMP/data" && git init -q -b data
-          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -q -m "Data of $(date -u +%FT%H:%M)"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
-      - name: Keep the schedules on
-        # Hourly runs are free for public repositories only, so they stay off while this one is private.
-        run: |
-          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/site.yml/enable"
-          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/fresh.yml/${{ steps.repo.outputs.public == 'true' && 'enable' || 'disable' }}" || true
-      - name: Collect the site
-        run: mkdir _site && cp -r index.html manifest.webmanifest sw.js web core data _site/
+          node scripts/daily.mjs
+          cp data/news.json data/brief.json "$RUNNER_TEMP/data/"
+          bash "$RUNNER_TEMP/keep.sh" data "$RUNNER_TEMP/data"
+          node scripts/site.mjs
       - uses: actions/upload-pages-artifact@v3
-        if: steps.repo.outputs.public == 'true'
+        if: steps.repo.outputs.public == 'true' && steps.write.outcome == 'success'
         with:
+          name: second
           path: _site
-  deploy:
-    if: needs.build.outputs.public == 'true'
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.go.outputs.page_url }}
-    steps:
-      - id: go
-        uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v4
+        if: steps.repo.outputs.public == 'true' && steps.write.outcome == 'success'
+        with:
+          artifact_name: second

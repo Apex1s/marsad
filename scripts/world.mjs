@@ -14,6 +14,7 @@ const SERIES = [
   ['ttf', 'Gas, Europe', '$/MMBtu', 'PNGASEUUSDM', 'm', 'IMF'], ['copper', 'Copper', '$/tonne', 'PCOPPUSDM', 'm', 'IMF'], ['aluminium', 'Aluminium', '$/tonne', 'PALUMUSDM', 'm', 'IMF'],
   ['ironore', 'Iron ore', '$/tonne', 'PIORECRUSDM', 'm', 'IMF'], ['nickel', 'Nickel', '$/tonne', 'PNICKUSDM', 'm', 'IMF'], ['uranium', 'Uranium', '$/lb', 'PURANUSDM', 'm', 'IMF'],
   ['wheat', 'Wheat', '$/tonne', 'PWHEAMTUSDM', 'm', 'IMF'], ['maize', 'Maize', '$/tonne', 'PMAIZMTUSDM', 'm', 'IMF'], ['soy', 'Soybeans', '$/tonne', 'PSOYBUSDM', 'm', 'IMF'], ['rice', 'Rice', '$/tonne', 'PRICENPQUSDM', 'm', 'IMF'],
+  ['dollar', 'US dollar', 'index, 100 = 2006', 'DTWEXBGS', 'd', 'US Federal Reserve'], ['us10', 'US 10-year rate', '%', 'DGS10', 'd', 'US Federal Reserve'], ['us2', 'US 2-year rate', '%', 'DGS2', 'd', 'US Federal Reserve'], ['epu', 'Policy uncertainty, world', 'index', 'GEPUCURRENT', 'm', 'Baker, Bloom and Davis'],
   ['sugar', 'Sugar', 'US cents/lb', 'PSUGAISAUSDM', 'm', 'IMF'], ['coffee', 'Coffee, arabica', 'US cents/lb', 'PCOFFOTMUSDM', 'm', 'IMF'],
 ];
 export async function markets(old = []) {
@@ -24,7 +25,7 @@ export async function markets(old = []) {
       const rows = (await text(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${code}&cosd=${from}`)).trim().split(/\r?\n/).slice(1)
         .map((l) => l.split(',')).filter(([d, v]) => /^\d{4}-\d\d-\d\d$/.test(d) && v !== '' && v !== '.' && Number.isFinite(+v)).map(([d, v]) => [d, +(+v).toPrecision(6)]);
       if (rows.length < 5) throw new Error('too few values');
-      out.push({ id, name, unit, freq, source, group: freq === 'd' || id === 'ttf' || id === 'uranium' ? 'Energy' : ['copper', 'aluminium', 'ironore', 'nickel'].includes(id) ? 'Metals' : 'Food', rows: freq === 'd' ? rows.slice(-260) : rows.slice(-72) });
+      out.push({ id, name, unit, freq, source, group: ['dollar', 'us10', 'us2', 'epu'].includes(id) ? 'Risk and money' : freq === 'd' || id === 'ttf' || id === 'uranium' ? 'Energy' : ['copper', 'aluminium', 'ironore', 'nickel'].includes(id) ? 'Metals' : 'Food', rows: freq === 'd' ? rows.slice(-260) : rows.slice(-72) });
     } catch (e) {
       console.log(`market ${id}: ${e.message}`);
       const was = old.find((m) => m.id === id); if (was) out.push(was);
@@ -108,14 +109,26 @@ export async function orbits() {
 export const FACTS = [
   ['pop', 'SP.POP.TOTL', 'Population', 'people'], ['gdp', 'NY.GDP.MKTP.CD', 'Economy (GDP)', '$'], ['gdpcap', 'NY.GDP.PCAP.CD', 'GDP per person', '$'], ['growth', 'NY.GDP.MKTP.KD.ZG', 'Economic growth', '%'],
   ['inflation', 'FP.CPI.TOTL.ZG', 'Inflation', '%'], ['jobless', 'SL.UEM.TOTL.ZS', 'Unemployment', '%'], ['exports', 'NE.EXP.GNFS.ZS', 'Exports', '% of GDP'], ['life', 'SP.DYN.LE00.IN', 'Life expectancy', 'years'],
+  ['growth27', 'NGDP_RPCH', 'Growth forecast', '%'], ['inflation27', 'PCPIPCH', 'Inflation forecast', '%'], ['debt', 'GGXWDG_NGDP', 'Government debt', '% of GDP'], ['balance', 'BCA_NGDPD', 'Current account', '% of GDP'], ['fled', 'UNHCR', 'People who fled abroad', 'people'],
   ['internet', 'IT.NET.USER.ZS', 'Internet users', '%'], ['renew', 'EG.FEC.RNEW.ZS', 'Renewable energy', '%'],
 ];
+const IMF = { growth27: 1, inflation27: 1, debt: 0, balance: 0 };
 export async function countries() {
   const [, list] = await json('https://api.worldbank.org/v2/country?format=json&per_page=400');
   const out = {};
-  for (const c of list) if (c.region?.id !== 'NA' && c.latitude) out[c.id] = { name: COUNTRY[c.id]?.[0] ?? c.name, capital: c.capitalCity, region: c.region.value.trim(), lat: +c.latitude, lon: +c.longitude, facts: {} };
+  for (const c of list) if (c.region?.id !== 'NA' && c.latitude) out[c.id] = { name: COUNTRY[c.id]?.[0] ?? c.name, iso2: c.iso2Code, capital: c.capitalCity, region: c.region.value.trim(), lat: +c.latitude, lon: +c.longitude, facts: {} };
   for (const [code, [lat, lon]] of Object.entries(EXTRA)) out[code] ??= { name: COUNTRY[code][0], capital: '', region: '', lat, lon, facts: {} };
   for (const [key, code] of FACTS) {
+    if (key in IMF) {
+      // The coming year for forecasts, the current one for debt and trade balance.
+      const y = new Date().getUTCFullYear() + (new Date().getUTCMonth() > 8 ? IMF[key] : 0);
+      try { const d = await json(`https://www.imf.org/external/datamapper/api/v1/${code}`); for (const [c, v] of Object.entries(d.values?.[code] ?? {})) if (out[c] && Number.isFinite(v[y])) out[c].facts[key] = [+v[y].toPrecision(4), y]; } catch (e) { console.log(`IMF ${key}: ${e.message}`); }
+      continue;
+    }
+    if (code === 'UNHCR') {
+      for (const y of [new Date().getUTCFullYear(), new Date().getUTCFullYear() - 1]) try { const d = await json(`https://api.unhcr.org/population/v1/population/?limit=1000&year=${y}&coo_all=true`); if (d.items?.length > 100) { for (const r of d.items) { const n = (+r.refugees || 0) + (+r.asylum_seekers || 0); if (out[r.coo_iso] && n > 5000) out[r.coo_iso].facts[key] = [n, y]; } break; } } catch (e) { console.log(`UNHCR: ${e.message}`); }
+      continue;
+    }
     const [, rows] = await json(`https://api.worldbank.org/v2/country/all/indicator/${code}?format=json&mrnev=1&per_page=400`, 60000);
     for (const r of rows ?? []) if (out[r.countryiso3code] && r.value != null) out[r.countryiso3code].facts[key] = [+r.value.toPrecision(6), +r.date];
     await wait(300);
