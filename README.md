@@ -5,6 +5,10 @@ Marsad (Arabic for *observatory*) watches 74 ports, mines, energy sites and ship
 
 **[Open the live site](https://apex1s.github.io/marsad/)**, or run it on your own computer.
 
+![Today: the places that need a look, beside the globe](docs/today.jpg)
+
+![Jorf Lasfar a year apart, with what changed marked in blue](docs/compare.jpg)
+
 ## Run it locally
 
 You need Python 3 and an internet connection for the images.
