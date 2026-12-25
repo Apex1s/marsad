@@ -165,10 +165,10 @@ export async function weatherAt(lat, lon) {
   return { w: ok(w), air: ok(a)?.current, sea: sea?.wave_height != null ? sea : null };
 }
 export const airWord = (v) => (v <= 20 ? 'good' : v <= 40 ? 'fair' : v <= 60 ? 'moderate' : v <= 80 ? 'poor' : v <= 100 ? 'very poor' : 'extremely poor');
-export function weatherHtml({ w, air, sea }) {
+export function weatherHtml({ w, air, sea }, brief) {
   if (!w) return '<p class="soft">The weather service is not answering right now.</p>';
   const n = w.current, d = w.daily;
-  return `<p class="big2 num">${Math.round(n.temperature_2m)} °C <span class="soft" style="font-size:17px;font-weight:450">${sky(n.weather_code)}</span></p>
+  return `${brief ? '' : `<p class="big2 num">${Math.round(n.temperature_2m)} °C <span class="soft" style="font-size:17px;font-weight:450">${sky(n.weather_code)}</span></p>`}
     <p>Feels like ${Math.round(n.apparent_temperature)} °C, humidity ${n.relative_humidity_2m}%, wind ${Math.round(n.wind_speed_10m)} km/h with gusts of ${Math.round(n.wind_gusts_10m)}.${sea ? ` Waves ${sea.wave_height.toFixed(1)} m${sea.sea_surface_temperature != null ? `, sea ${Math.round(sea.sea_surface_temperature)} °C` : ''}.` : ''}${air?.european_aqi != null ? ` Air quality ${airWord(air.european_aqi)}${air.dust > 100 ? ', with desert dust' : ''}.` : ''}</p>
     <table class="small" style="margin-top:8px"><thead><tr><th>Day</th><th>Sky</th><th>High / low</th><th>Rain</th></tr></thead><tbody>${d.time.map((t, i) => `<tr><td>${i ? new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) : 'Today'}</td><td>${sky(d.weather_code[i])}</td><td>${Math.round(d.temperature_2m_max[i])}° / ${Math.round(d.temperature_2m_min[i])}°</td><td>${d.precipitation_sum[i] ? `${d.precipitation_sum[i].toFixed(1)} mm` : 'none'}</td></tr>`).join('')}</tbody></table>
     <p class="soft small" style="margin-top:6px">Sunrise ${d.sunrise[0].slice(11)}, sunset ${d.sunset[0].slice(11)}, local time. <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>`;

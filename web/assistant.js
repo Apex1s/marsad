@@ -1,6 +1,6 @@
 // The assistant: finds the right service for a question, answers with sourced facts at once,
 // then lets the open model phrase them when it is ready. English and French.
-import { $, esc, safeUrl, shortDate } from './ui.js';
+import { $, esc, safeUrl, shortDate, store } from './ui.js';
 import * as sv from './services.js';
 import { plain, readQuestion, matchPlaces } from '../core/ask.js';
 import { searchStories, weight } from '../core/stories.js';
@@ -58,7 +58,7 @@ async function reply(text) {
     c.flyTo(at, 7);
     return {
       kind: 'weather', text: n ? L(`${at.name}: ${Math.round(n.temperature_2m)} °C and ${sv.sky(n.weather_code)}. Tomorrow ${Math.round(d.temperature_2m_min[1])} to ${Math.round(d.temperature_2m_max[1])} °C, ${d.precipitation_sum[1] ? `${nf(d.precipitation_sum[1], 1)} mm of rain` : 'no rain'}.`, `${at.name} : ${Math.round(n.temperature_2m)} °C, ${sv.sky(n.weather_code, true)}. Demain ${Math.round(d.temperature_2m_min[1])} à ${Math.round(d.temperature_2m_max[1])} °C, ${d.precipitation_sum[1] ? `${nf(d.precipitation_sum[1], 1)} mm de pluie` : 'sans pluie'}.`) : L('The weather service is not answering right now.', 'Le service météo ne répond pas pour l’instant.'),
-      html: n ? sv.weatherHtml(w) : '', sources: [],
+      html: n ? sv.weatherHtml(w, true) : '', sources: [],
     };
   }
   // Ships through a strait
@@ -92,7 +92,7 @@ async function reply(text) {
     const h = (S.world.hazards ?? []).filter((x) => (!only || x.kind === only) && (!lands.length || lands.some((l) => x.country?.includes(sv.nation(l)))));
     const qk = only === 'Earthquake' || !only ? [...(S.quakes ?? [])].filter((x) => !lands.length || lands.some((l) => x.place?.includes(sv.nation(l)))).sort((a, b) => b.mag - a.mag).slice(0, 3) : [];
     const st = searchStories(sv.stories(), text, { limit: 3 });
-    return { text: h.length || qk.length ? L(`${h.length} orange or red alert${h.length === 1 ? ' matches' : 's match'}.${qk[0] ? ` Strongest earthquake this week: magnitude ${qk[0].mag.toFixed(1)}, ${qk[0].place}.` : ''}`, `${h.length} alerte(s) orange ou rouge.${qk[0] ? ` Plus fort séisme de la semaine : magnitude ${nf(qk[0].mag, 1)}, ${qk[0].place}.` : ''}`) : L('No orange or red alert matches right now.', 'Aucune alerte orange ou rouge ne correspond pour l’instant.'), html: h.slice(0, 5).map(sv.hazardRow).join('') + st.map(sv.storyRow).join(''), sources: [src('GDACS', 'https://www.gdacs.org'), src('USGS', 'https://earthquake.usgs.gov')] };
+    return { text: h.length || qk.length ? L(`${h.length ? `${h.length} orange or red alert${h.length === 1 ? '' : 's'} right now.` : 'No orange or red alert right now.'}${qk[0] ? ` Strongest earthquake this week: magnitude ${qk[0].mag.toFixed(1)}, ${qk[0].place}.` : ''}`, `${h.length ? `${h.length} alerte${h.length > 1 ? 's' : ''} orange ou rouge.` : 'Aucune alerte orange ou rouge.'}${qk[0] ? ` Plus fort séisme de la semaine : magnitude ${nf(qk[0].mag, 1)}, ${qk[0].place}.` : ''}`) : L('No orange or red alert matches right now.', 'Aucune alerte orange ou rouge ne correspond pour l’instant.'), html: h.slice(0, 5).map(sv.hazardRow).join('') + st.map(sv.storyRow).join(''), sources: [src('GDACS', 'https://www.gdacs.org'), src('USGS', 'https://earthquake.usgs.gov')] };
   }
   // Space
   if (/\b(launch\w*|rocket\w*|lancements?|fusees?)\b/.test(q)) { const l = sv.nextLaunches().slice(0, 4); if (l.length) return { text: L(`Next: ${l[0].name}, ${sv.launchTime(l[0])}${l[0].sure ? '' : ' (to confirm)'}.`, `Prochain : ${l[0].name}, ${new Date(l[0].date).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}${l[0].sure ? '' : ' (à confirmer)'}.`), html: `<ul>${l.slice(1).map((x) => `<li>${esc(x.name)}: ${sv.launchTime(x)}</li>`).join('')}</ul>`, sources: [src('The Space Devs', 'https://thespacedevs.com')] }; }
@@ -122,12 +122,16 @@ async function reply(text) {
     const outlets = new Set(st.flatMap((s) => s.by.map((b) => b.site))).size;
     return { kind: 'news', text: L(`${st.length} recent ${st.length === 1 ? 'story' : 'stories'} from ${outlets} ${outlets === 1 ? 'outlet' : 'outlets'}. Most covered: ${[...st].sort((a, b) => weight(b) - weight(a))[0].title}`, `${st.length} sujet${st.length > 1 ? 's' : ''} récent${st.length > 1 ? 's' : ''} dans ${outlets} média${outlets > 1 ? 's' : ''}. Le plus couvert : ${[...st].sort((a, b) => weight(b) - weight(a))[0].title}`), html: st.map(sv.storyRow).join('') + (only ? `<div class="btns" style="margin-top:8px"><button class="btn" data-country="${lands[0]}">${esc(only.name)}: ${L('profile', 'profil')}</button></div>` : ''), facts: st.flatMap((s) => s.by.slice(0, 3).map((b) => b.title)).filter((t, i, l) => l.indexOf(t) === i).slice(0, 12), sources: st.map(fromStory) };
   }
+  // Asked for news, and there is none: say so instead of answering something else.
+  if (/\b(news|latest|headlines?|actualites?|nouvelles|happen\w*|passe)\b/.test(q)) return { text: L('No recent story on that from the outlets I read. Follow the word in Mine and it will show on Today when one appears.', 'Aucun article récent là-dessus dans les médias que je lis. Suivez ce mot dans Mine : il apparaîtra sur Today dès qu’un article sort.'), sources: [], next: [L('What’s new?', 'Quoi de neuf ?')] };
   // Encyclopedia
   const lang = fr ? 'fr' : 'en', term = cut(q, /\b(who|qui|tell me about|parle moi de|define|definition|explain|explique|c est quoi|que|qu|are|was|does|mean|do|you|know|about|connais|tu|un|une|an)\b/g) || text;
   try {
     const d = await c.json(`https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(term)}&gsrlimit=1&prop=extracts|info&exintro=1&explaintext=1&exsentences=4&inprop=url&format=json&origin=*`);
     const page = Object.values(d.query?.pages ?? {})[0];
-    if (page?.extract) { const x = page.extract.replace(/\s+/g, ' ').trim(); return { text: x.length > 520 ? `${x.slice(0, x.lastIndexOf(' ', 500))}…` : x, html: st.slice(0, 3).map(sv.storyRow).join(''), sources: [src(`Wikipedia: ${page.title}`, page.fullurl)], wiki: true }; }
+    // A search engine always returns something. Only a page about the words asked for counts.
+    const asked = plain(term).split(/[^a-z0-9]+/).filter((x) => x.length > 2), page0 = plain(`${page?.title} ${page?.extract?.slice(0, 300)}`);
+    if (page?.extract && asked.length && asked.filter((x) => page0.includes(x)).length >= Math.ceil(asked.length / 2)) { const x = page.extract.replace(/\s+/g, ' ').trim(); return { text: x.length > 520 ? `${x.slice(0, x.lastIndexOf(' ', 500))}…` : x, html: st.slice(0, 3).map(sv.storyRow).join(''), sources: [src(`Wikipedia: ${page.title}`, page.fullurl)], wiki: true }; }
   } catch { /* falls through to the honest answer */ }
   return { text: L('I found nothing solid on that in my sources, so I will not guess. I can search recent news, prices, weather, countries, disasters, launches and satellite images.', 'Je n’ai rien trouvé de solide là-dessus dans mes sources, donc je ne vais pas deviner. Je peux chercher dans l’actualité, les prix, la météo, les pays, les catastrophes, les lancements et les images satellite.'), sources: [], next: [L('What’s new?', 'Quoi de neuf ?')] };
 }
@@ -186,7 +190,10 @@ async function phrase(t) {
     if (mine.signal.aborted) { delete a.ai; delete a.aiBy; return redraw(t); }
     const { text, removed } = vet(out, facts, fr);
     if (text) { a.ai = text; a.aiBy = `${label}${removed ? (fr ? ' Des phrases non vérifiables ont été retirées.' : ' Sentences it could not support were removed.') : ''}`; } else { delete a.ai; a.aiBy = fr ? 'Le modèle a ajouté des éléments absents des sources, son texte a été refusé.' : 'The model added things that are not in the sources, so its text was refused.'; }
-  } catch (e) { console.warn(e); delete a.ai; delete a.aiBy; }
+  } catch (e) {
+    console.warn(e); delete a.ai; delete a.aiBy;
+    if (e.message === 'slow') { stopAi(); store.set('ai', 'off'); ai.note = 'The open model is too slow on this device, so it was switched off. Answers still work without it.'; showAi(); }
+  }
   redraw(t);
 }
 // Keeps only sentences whose numbers and names are in the facts.

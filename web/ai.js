@@ -42,7 +42,7 @@ export function startAi(size = store.get('aiSize', 'small')) {
     const kind = adapter.features.has('shader-f16') ? 'q4f16_1' : 'q4f32_1';
     worker = new Worker(new URL('./ai-worker.js', import.meta.url), { type: 'module' });
     const failed = new Promise((_, no) => { worker.onerror = () => no(new Error('worker')); });
-    engine = await Promise.race([failed, lib.CreateWebWorkerMLCEngine(worker, `${SIZES[size].base}-${kind}-MLC`, { initProgressCallback: (p) => { if (ai.state === 'loading') set({ progress: p.progress }); } })]);
+    engine = await Promise.race([failed, lib.CreateWebWorkerMLCEngine(worker, store.get('aiModel', null) ?? `${SIZES[size].base}-${kind}-MLC`, { initProgressCallback: (p) => { if (ai.state === 'loading') set({ progress: p.progress }); } })]);
     if (ai.state !== 'loading') return;
     set({ state: 'ready', progress: 1 });
   })().catch((e) => { console.warn(e); stopAi(); set({ state: 'failed', note: 'The model could not start on this computer. Answers still work without it.' }); }).finally(() => { starting = null; });
@@ -71,8 +71,14 @@ export async function writeWith(system, user, onText, signal) {
   const e = engine;
   const stop = () => e.interruptGenerate();
   signal?.addEventListener('abort', stop);
-  try {
-    for await (const c of await e.chat.completions.create({ messages, stream: true, temperature: 0.2, frequency_penalty: 0.3, max_tokens: 260, extra_body: { enable_thinking: false } })) { out += c.choices[0]?.delta?.content ?? ''; onText(clean()); }
-  } finally { signal?.removeEventListener('abort', stop); }
+  // Weak graphics chips can take minutes. Give up instead of heating the computer for nothing.
+  const wait = store.get('aiWait', 75) * 1000;
+  let quit;
+  const slow = new Promise((_, no) => { quit = no; });
+  let clock = setTimeout(() => quit(new Error('slow')), wait);
+  const run = async () => {
+    for await (const c of await e.chat.completions.create({ messages, stream: true, temperature: 0.2, frequency_penalty: 0.3, max_tokens: 260, extra_body: { enable_thinking: false } })) { out += c.choices[0]?.delta?.content ?? ''; onText(clean()); clearTimeout(clock); clock = setTimeout(() => quit(new Error('slow')), wait / 3); }
+  };
+  try { await Promise.race([run(), slow]); } finally { clearTimeout(clock); signal?.removeEventListener('abort', stop); }
   return clean();
 }
