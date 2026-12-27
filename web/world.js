@@ -150,11 +150,13 @@ export function profileMore(code) {
 export async function portsHtml(code) {
   const stats = JSON.stringify(['portcalls', 'import', 'export'].map((x) => ({ statisticType: 'sum', onStatisticField: x, outStatisticFieldName: `s_${x}` })));
   const base = 'https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Ports_Data/FeatureServer/0/query?f=json&outStatistics=';
-  const since = new Date(Date.now() - 75 * 864e5).toISOString().slice(0, 10), where = encodeURIComponent(`ISO3='${code}' AND date>=date '${since}'`);
+  // The ports of Laayoune and Dakhla are filed apart by PortWatch.
+  const land = code === 'MAR' ? "ISO3 IN ('MAR','ESH')" : `ISO3='${code}'`;
+  const since = new Date(Date.now() - 75 * 864e5).toISOString().slice(0, 10), where = encodeURIComponent(`${land} AND date>=date '${since}'`);
   const daily = (await c.json(`${base}${encodeURIComponent(stats)}&where=${where}&groupByFieldsForStatistics=date&orderByFields=date`)).features?.map((f) => f.attributes) ?? [];
   if (daily.length < 21) return '<p class="soft">No port data for this country.</p>';
   const last = daily.at(-1).date, from = daily.at(-28)?.date ?? daily[0].date;
-  const ports = (await c.json(`${base}${encodeURIComponent(stats)}&where=${encodeURIComponent(`ISO3='${code}' AND date>=date '${from}'`)}&groupByFieldsForStatistics=portname&orderByFields=${encodeURIComponent('s_portcalls DESC')}`)).features?.map((f) => f.attributes) ?? [];
+  const ports = (await c.json(`${base}${encodeURIComponent(stats)}&where=${encodeURIComponent(`${land} AND date>=date '${from}'`)}&groupByFieldsForStatistics=portname&orderByFields=${encodeURIComponent('s_portcalls DESC')}`)).features?.map((f) => f.attributes) ?? [];
   const sum = (l, k) => l.reduce((s, r) => s + (r[`s_${k}`] ?? 0), 0), now = daily.slice(-14), before = daily.slice(-56, -14), per = (k) => { const a = sum(now, k) / now.length, b = sum(before, k) / before.length; return b ? Math.round((a / b - 1) * 100) : 0; };
   const way = (n) => (Math.abs(n) < 3 ? 'about the same as' : `${Math.abs(n)}% ${n > 0 ? 'above' : 'below'}`);
   return `<p>Ship calls in the last two weeks were ${way(per('portcalls'))} the six weeks before. Cargo in ${way(per('import'))}, cargo out ${way(per('export'))}.</p>

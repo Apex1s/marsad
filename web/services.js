@@ -4,6 +4,7 @@ import { weight, searchStories } from '../core/stories.js';
 import { countryName } from '../core/names.js';
 import { days } from '../core/geo.js';
 import * as wd from './world.js';
+import { inMorocco } from './morocco.js';
 
 export const TOPICS = { world: 'World', geopolitics: 'Geopolitics', morocco: 'Morocco', business: 'Economy', trade: 'Trade', law: 'Law', energy: 'Energy', metals: 'Metals', fertilizer: 'Fertilizer', shipping: 'Shipping', tech: 'Tech and AI', science: 'Science', space: 'Space', climate: 'Climate', health: 'Health', security: 'Cyber security', aid: 'Aid', sport: 'Sport' };
 const ORG = { UNO: 'United Nations', EUR: 'European Union', HKG: 'Hong Kong', CYP: 'Cyprus' };
@@ -34,31 +35,34 @@ export function newsView() {
   const shown = list.filter((s) => f.topic === 'all' || s.topics.includes(f.topic));
   // Under the radar: several outlets carry it, but none from the United States or Britain.
   if (f.sort === 'radar') shown.splice(0, shown.length, ...shown.filter((s) => s.by.length > 1 && !s.by.some((b) => b.from === 'USA' || b.from === 'GBR') && !s.topics.includes('sport')));
+  if (f.sort === 'open') { const free = new Set((S.news.sources ?? []).filter((x) => x.open).map((x) => x.site)); shown.splice(0, shown.length, ...shown.filter((s) => s.by.some((b) => free.has(b.site)))); }
   if (!f.q.trim()) shown.sort(f.sort === 'new' ? (a, b) => (a.date < b.date ? 1 : -1) : (a, b) => weight(b) - weight(a));
   const where = Object.entries(all.reduce((t, s) => { for (const w of s.where) t[w] = (t[w] ?? 0) + 1; return t; }, {})).sort((a, b) => b[1] - a[1]);
   const ok = S.news.sources.filter((s) => s.ok).length;
   return `<label class="sr" for="findNews">Search the news</label><input id="findNews" class="search" type="search" placeholder="Search ${all.length} stories" value="${esc(f.q)}">
     <div class="chips scroll">${['all', ...topics].map((t) => `<button data-topic="${t}" aria-pressed="${f.topic === t}">${t === 'all' ? 'All' : TOPICS[t]}</button>`).join('')}</div>
     <div class="picks"><label class="sr" for="newsWhere">Country in the news</label><select id="newsWhere"><option value="">Any country</option>${where.slice(0, 70).map(([w, n]) => `<option value="${w}" ${f.where === w ? 'selected' : ''}>${esc(nation(w))} (${n})</option>`).join('')}</select>
-      <label class="sr" for="newsSort">Order</label><select id="newsSort"><option value="top">Top first</option><option value="new" ${f.sort === 'new' ? 'selected' : ''}>Newest</option><option value="radar" ${f.sort === 'radar' ? 'selected' : ''}>Under the radar</option></select>
+      <label class="sr" for="newsSort">Order</label><select id="newsSort"><option value="top">Top first</option><option value="new" ${f.sort === 'new' ? 'selected' : ''}>Newest</option><option value="radar" ${f.sort === 'radar' ? 'selected' : ''}>Under the radar</option><option value="open" ${f.sort === 'open' ? 'selected' : ''}>Free to republish</option></select>
       <label class="sr" for="newsLang">Language</label><select id="newsLang"><option value="all">EN + FR</option><option value="en" ${f.lang === 'en' ? 'selected' : ''}>English</option><option value="fr" ${f.lang === 'fr' ? 'selected' : ''}>Français</option></select></div>
     ${f.where ? `<button class="btn" data-country="${f.where}" style="margin:4px 0 6px">${esc(nation(f.where))}: profile and figures</button>` : ''}
     ${f.sort === 'radar' ? '<p class="soft small">Carried by at least two outlets, none of them American or British.</p>' : ''}
+    ${f.sort === 'open' ? '<p class="soft small">From outlets that publish under a Creative Commons licence. Open the story to see which one, and check the article itself: some photos and guest texts are excluded.</p>' : ''}
     ${shown.slice(0, S.newsMore ?? 30).map(storyRow).join('') || '<p class="empty">No story matches. Try another word or topic.</p>'}
     ${shown.length > (S.newsMore ?? 30) ? '<button class="btn" data-do="moreNews" style="margin-top:12px">Show more</button>' : ''}
     <details class="srcs"><summary>${ok} outlets read ${ago(S.news.asof)}</summary><p class="soft small">Stories are ordered by how many outlets and countries carry them, not by opinion or clicks. Marsad shows headlines and links, the articles stay with their publishers.</p>
-    <p class="small">${S.news.sources.map((s) => `<a href="${safeUrl(s.home)}" target="_blank" rel="noopener noreferrer">${esc(s.site)}</a> <span class="soft">(${esc(nation(s.from))}${s.state ? ', state-run' : ''}${s.ok ? '' : ', not answering'})</span>`).join(', ')}</p></details>`;
+    <p class="small">${S.news.sources.map((s) => `<a href="${safeUrl(s.home)}" target="_blank" rel="noopener noreferrer">${esc(s.site)}</a> <span class="soft">(${esc(nation(s.from))}${s.state ? ', state-run' : ''}${s.open ? `, ${esc(s.open)}` : ''}${s.ok ? '' : ', not answering'})</span>`).join(', ')}</p></details>`;
 }
 export function openStory(id) {
   const s = stories().find((x) => x.id === id);
   if (!s) return c.toast('That story has left the list');
   const spots = s.spots.map(c.placeById).filter(Boolean);
+  const open = new Map((c.S.news.sources ?? []).filter((x) => x.open).map((x) => [x.site, x.open]));
   const state = new Set((c.S.news.sources ?? []).filter((x) => x.state).map((x) => x.site)), first = s.by.length > 2 ? [...s.by].sort((a, b) => (a.date < b.date ? -1 : 1))[0] : null;
   const near = searchStories(stories().filter((x) => x.id !== s.id), s.title, { limit: 4 });
   c.openSheet(s.title, `${esc(coverage(s))}, ${ago(s.date)}`, `
     ${s.line ? `<div><p class="said">${esc(s.line)}</p>${s.fr ? `<p lang="fr" class="soft" style="margin-top:6px">${esc(s.fr)}</p>` : ''}<p class="soft small" style="margin-top:6px">Written by ${esc(c.S.news.writer)}${s.fr ? ` and translated by ${esc(c.S.news.translator)}` : ''}, open models, and checked automatically against the outlets below. Mistakes remain possible.</p></div>` : ''}
     ${spots.length ? `<div class="btns">${spots.map((p) => `<button class="btn main" data-place="${esc(p.id)}">See ${esc(p.name)} from space</button>`).join('')}</div>` : ''}
-    <div><h3>${s.by.length > 1 ? 'How each outlet puts it' : 'Read it'}</h3>${s.by.map((b) => `<a class="news" href="${safeUrl(b.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(b.title)}</span><span class="soft">${esc(b.site)}, ${esc(nation(b.from))}${state.has(b.site) ? ', state-run' : ''}, ${ago(b.date)}</span></a>`).join('')}${first ? `<p class="soft small" style="margin-top:8px">Earliest headline among them: ${esc(first.site)}, ${ago(first.date)}.</p>` : ''}</div>
+    <div><h3>${s.by.length > 1 ? 'How each outlet puts it' : 'Read it'}</h3>${s.by.map((b) => `<a class="news" href="${safeUrl(b.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(b.title)}</span><span class="soft">${esc(b.site)}, ${esc(nation(b.from))}${state.has(b.site) ? ', state-run' : ''}, ${ago(b.date)}${open.has(b.site) ? `. Openly licensed, ${esc(open.get(b.site))}` : ''}</span></a>`).join('')}${first ? `<p class="soft small" style="margin-top:8px">Earliest headline among them: ${esc(first.site)}, ${ago(first.date)}.</p>` : ''}</div>
     ${s.by.length === 1 ? '<p class="box small">One outlet only so far. Wait for a second source before relying on it.</p>' : ''}
     ${s.where.length ? `<div><h3>Countries in this story</h3><div class="chips">${s.where.map((w) => `<button data-country="${w}">${esc(nation(w))}</button>`).join('')}</div></div>` : ''}
     ${near.length ? `<div><h3>Related</h3>${near.map(storyRow).join('')}</div>` : ''}`);
@@ -224,9 +228,9 @@ export async function openSpot(at, name) {
   c.json(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=12&accept-language=en&lat=${at.lat.toFixed(5)}&lon=${at.lon.toFixed(5)}`)
     .then((d) => {
       if (!alive()) return;
-      if (!name) $('#spotName').textContent = d.display_name ?? 'Open sea or unnamed area';
-      const code = Object.entries(c.S.countries?.list ?? {}).find(([, v]) => v.name === d.address?.country)?.[0];
-      if (code) { const b = $('#spotCountry'); b.hidden = false; b.dataset.country = code; b.textContent = `${d.address.country} profile`; }
+      if (!name) $('#spotName').textContent = inMorocco(d.display_name) || 'Open sea or unnamed area';
+      const code = Object.entries(c.S.countries?.list ?? {}).find(([, v]) => v.name === inMorocco(d.address?.country))?.[0];
+      if (code) { const b = $('#spotCountry'); b.hidden = false; b.dataset.country = code; b.textContent = `${inMorocco(d.address.country)} profile`; }
       if (!name && d.name) spot.name = d.name;
     }).catch(() => { if (alive() && !name) $('#spotName').textContent = `${at.lat.toFixed(3)}, ${at.lon.toFixed(3)}`; });
   c.loadLive('quakes').catch(() => {}).then(() => {

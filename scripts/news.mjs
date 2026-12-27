@@ -1,14 +1,14 @@
 // Reads every outlet and groups the headlines into stories.
 import { get } from '../core/imagery.js';
 import { groupStories, weight } from '../core/stories.js';
-import { readFeed } from './rss.mjs';
+import { readFeed } from '../core/rss.js';
 import { SOURCES } from './sources.mjs';
 
 export async function readNews(old, places) {
   const queue = [...SOURCES], items = [], sources = [];
   await Promise.all(Array.from({ length: 16 }, async () => {
     for (let s; (s = queue.shift());) {
-      const row = { site: s.site, from: s.from, topic: s.topic, ...(s.state ? { state: 1 } : {}), home: new URL(s.url).origin };
+      const row = { site: s.site, from: s.from, topic: s.topic, ...(s.state ? { state: 1 } : {}), ...(s.open ? { open: s.open } : {}), ...(s.live ? { live: s.url, lang: s.lang } : {}), home: new URL(s.url).origin };
       try {
         const r = await get(s.url, { timeout: 25000, headers: { 'user-agent': 'Marsad (https://github.com/Apex1s/marsad)' } }, 2);
         const list = readFeed(await r.text()).filter((n) => Date.now() - new Date(n.date) < (['world', 'business', 'morocco'].includes(s.topic) ? 3 : 7) * 864e5).slice(0, 40);

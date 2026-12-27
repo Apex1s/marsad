@@ -1,6 +1,6 @@
 # Marsad
 
-**The world on one map: news from 156 outlets in 48 countries, new laws, trade, tensions, and what satellites actually see.**
+**The world on one map: news from 210 outlets in over 70 countries, new laws, trade, tensions, and what satellites actually see.**
 Marsad (Arabic for *observatory*) groups headlines by story, follows markets and disasters, and watches 74 ports, mines, energy sites and shipping lanes from space. Everything is free and updates by itself. No account, no API key, no subscription.
 
 **[Open the live site](https://apex1s.github.io/marsad/)**, or run it on your own computer.
@@ -29,7 +29,7 @@ On Windows, double-click `Start Marsad.cmd`. It opens `http://localhost:8765` an
 - **World: law.** New texts from the US Federal Register and Congress, EUR-Lex, legislation.gov.uk and the UN Security Council, by theme: trade, sanctions, technology, energy, finance.
 - **World: ahead.** Elections, central bank meetings, key figures, public holidays and laws about to start, with a calendar to subscribe to.
 - **World: diary.** What happened each day, from Wikipedia editors, with sources.
-- **News.** Headlines about the same event become one story, ranked by how many outlets and countries carry it. See how each outlet puts it, filter by topic, country or language, or read the news map. “Under the radar” shows what American and British outlets do not carry. Government news agencies are marked as state-run.
+- **News.** Headlines about the same event become one story, ranked by how many outlets and countries carry it. See how each outlet puts it, filter by topic, country or language, or read the news map. “Under the radar” shows what American and British outlets do not carry. “Free to republish” keeps the outlets that publish under a Creative Commons licence, with the licence of each. Government news agencies are marked as state-run.
 - **Compare.** *Has Jorf Lasfar changed since October?* Check the dates and the area, then get before and after images, a measured answer, a confidence level and a report to save.
 - **Places.** Each has a daily refreshed reading, its history, a before/after slider and its images played in sequence. You can add your own.
 - **Markets.** Central bank rates of 38 economies, geopolitical risk, policy uncertainty, dollar, oil, gas, metals, food, fertilizer, currencies with a converter, crypto.
@@ -65,7 +65,7 @@ This is a hobby-grade instrument on 10-metre images. It is not financial advice.
 
 ## How it works
 
-Everything runs in the browser. `core/` holds the shared logic: image reading, measurements, story grouping, search and fact checks. The same code runs in two GitHub Actions jobs that publish to GitHub Pages: `site.yml` twice a day (satellites and their pictures) and `fresh.yml` every half hour (news, laws, prices, disasters, dates). GitHub may start a scheduled run late. An open page picks up new data by itself. The page arrives with the top of the news inside, the app is kept on your device, and the pictures opened most are prepared in advance, so it opens fast. Data is kept on the `data` branch. The frequent job switches itself on only while the repository is public, because that is when it is free.
+Everything runs in the browser. `core/` holds the shared logic: image reading, measurements, story grouping, search and fact checks. The same code runs in two GitHub Actions jobs that publish to GitHub Pages: `site.yml` twice a day (satellites and their pictures) and `fresh.yml` (news, laws, prices, disasters, dates), asked for every ten minutes and skipped while the data is under 25 minutes old. GitHub often starts scheduled runs late, so your browser also reads, every 12 minutes, the outlets that allow it. An open page picks up new data by itself. The page arrives with the top of the news inside, the app is kept on your device, and the pictures opened most are prepared in advance, so it opens fast. Data is kept on the `data` branch. The frequent job switches itself on only while the repository is public, because that is when it is free.
 
 ```
 npm test         # checks the measurements on synthetic scenes

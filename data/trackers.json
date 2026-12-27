@@ -25,6 +25,8 @@
 {"id":"jorf-lasfar","name":"Jorf Lasfar","country":"Morocco","cat":"fertilizer","method":"change","lat":33.11,"lon":-8.61,"km":4,"note":"Phosphate processing and export"},
 {"id":"safi","name":"Safi chemical complex","country":"Morocco","cat":"fertilizer","method":"change","lat":32.22,"lon":-9.25,"km":3,"note":"Phosphoric acid and fertilizer"},
 {"id":"khouribga","name":"Khouribga mines","country":"Morocco","cat":"fertilizer","method":"change","lat":32.65,"lon":-6.75,"km":8,"note":"Phosphate rock mining area"},
+{"id":"bou-craa","name":"Bou Craa mine","country":"Morocco","cat":"fertilizer","method":"change","lat":26.32,"lon":-12.85,"km":7,"note":"Phosphate rock mining area"},
+{"id":"laayoune-port","name":"Port of Laayoune","country":"Morocco","cat":"ports","method":"change","lat":27.09,"lon":-13.42,"km":4,"note":"Phosphate and fishing port"},
 {"id":"benguerir","name":"Benguerir mine","country":"Morocco","cat":"fertilizer","method":"change","lat":32.28,"lon":-7.83,"km":6,"note":"Phosphate rock mining area"},
 {"id":"gabes","name":"Gabès Ghannouch","country":"Tunisia","cat":"fertilizer","method":"change","lat":33.91,"lon":10.1,"km":3,"note":"Phosphate chemicals"},
 {"id":"ras-al-khair","name":"Ras Al Khair","country":"Saudi Arabia","cat":"fertilizer","method":"change","lat":27.52,"lon":49.18,"km":6,"note":"Phosphate and aluminium complex"},

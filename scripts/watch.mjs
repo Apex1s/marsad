@@ -3,7 +3,7 @@ import zlib from 'node:zlib';
 import { get } from '../core/imagery.js';
 import { isoDay } from '../core/geo.js';
 import { COUNTRY, findCountries } from '../core/names.js';
-import { itemsOf, tagOf, clean } from './rss.mjs';
+import { itemsOf, tagOf, clean } from '../core/rss.js';
 
 const UA = { headers: { 'user-agent': 'Marsad (https://github.com/Apex1s/marsad)' } };
 const text = async (url, ms = 40000) => (await get(url, { ...UA, timeout: ms }, 2)).text();
@@ -288,10 +288,10 @@ export async function risk() {
 
 // ---------- Trade between countries (CEPII BACI, through the OEC) ----------
 export function readTrade(pairs, sells, buys) {
-  const iso = (id) => String(id).slice(2).toUpperCase(), out = {}, box = (c) => (out[c] ??= { x: 0, m: 0, to: {}, from: {} });
-  for (const r of pairs) { const a = iso(r['Exporter Country ID']), b = iso(r['Importer Country ID']), v = r['Trade Value']; if (!COUNTRY_CODE.test(a) || !COUNTRY_CODE.test(b) || !(v > 0)) continue; box(a).x += v; box(b).m += v; out[a].to[b] = (out[a].to[b] ?? 0) + v; out[b].from[a] = (out[b].from[a] ?? 0) + v; }
+  const iso = (id) => { const c = String(id).slice(2).toUpperCase(); return c === 'ESH' ? 'MAR' : c; }, out = {}, box = (c) => (out[c] ??= { x: 0, m: 0, to: {}, from: {} });
+  for (const r of pairs) { const a = iso(r['Exporter Country ID']), b = iso(r['Importer Country ID']), v = r['Trade Value']; if (a === b || !COUNTRY_CODE.test(a) || !COUNTRY_CODE.test(b) || !(v > 0)) continue; box(a).x += v; box(b).m += v; out[a].to[b] = (out[a].to[b] ?? 0) + v; out[b].from[a] = (out[b].from[a] ?? 0) + v; }
   const label = (s) => { const t = s.replace(/\s*\([^)]*\)/g, '').replace(/vehicles; parts and accessories/i, 'vehicle parts').replace(/; parts and accessories/i, ' parts').replace(/;.*$/, '').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
-  const goods = (rows, side) => { const by = {}; for (const r of rows) (by[iso(r[`${side} Country ID`])] ??= []).push([label(r.HS4), r['Trade Value']]); return by; };
+  const goods = (rows, side) => { const by = {}; for (const r of rows) { const o = (by[iso(r[`${side} Country ID`])] ??= {}), k = label(r.HS4); o[k] = (o[k] ?? 0) + r['Trade Value']; } return by; };
   const S = goods(sells, 'Exporter'), B = goods(buys, 'Importer');
   const share = (o, total, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => [k, +((v / total) * 100).toFixed(1)]);
   const list = {};
@@ -299,7 +299,7 @@ export function readTrade(pairs, sells, buys) {
     if (t.x + t.m < 1e8) continue;
     // Who would feel it most if trade with this country stopped: its share of each partner's whole trade.
     const tied = Object.entries(out).filter(([p, q]) => p !== c && q.x + q.m > 2e9).map(([p, q]) => [p, +((((q.to[c] ?? 0) + (q.from[c] ?? 0)) / (q.x + q.m)) * 100).toFixed(1)]).filter(([, v]) => v >= 3).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    list[c] = { x: Math.round(t.x), m: Math.round(t.m), to: share(t.to, t.x, 6), from: share(t.from, t.m, 6), sells: share(Object.fromEntries(S[c] ?? []), t.x, 6), buys: share(Object.fromEntries(B[c] ?? []), t.m, 6), tied };
+    list[c] = { x: Math.round(t.x), m: Math.round(t.m), to: share(t.to, t.x, 6), from: share(t.from, t.m, 6), sells: share(S[c] ?? {}, t.x, 6), buys: share(B[c] ?? {}, t.m, 6), tied };
   }
   return list;
 }
@@ -310,7 +310,7 @@ export async function trade() {
   for (const y of [year, year - 1]) {
     const pairs = await of('Exporter+Country,Importer+Country', y); if (pairs.length < 5000) continue;
     const list = readTrade(pairs, await of('Exporter+Country,HS4', y), await of('Importer+Country,HS4', y));
-    if (Object.keys(list).length > 120) return { asof: new Date().toISOString(), year: y, list };
+    if (Object.keys(list).length > 120) return { v: 2, asof: new Date().toISOString(), year: y, list };
   }
   throw new Error('no trade table');
 }

@@ -1,4 +1,5 @@
-// Every outlet read by Marsad: name | country | language | topic | public feed | “state” for a government’s own news agency or channel.
+// Every outlet read by Marsad: name | country | language | topic | public feed | marks.
+// Marks: “state” is a government’s own news agency or channel. “open=…” is the licence the outlet states for its articles. “live” lets browsers read the feed directly.
 // Chosen to cover many countries and both public and private media. Add a line to add a source.
 export const SOURCES = `BBC News|GBR|en|world|https://feeds.bbci.co.uk/news/world/rss.xml
 The Guardian|GBR|en|world|https://www.theguardian.com/world/rss
@@ -9,7 +10,7 @@ RFI|FRA|en|world|https://www.rfi.fr/en/rss
 RFI (fr)|FRA|fr|world|https://www.rfi.fr/fr/rss
 Le Monde|FRA|en|world|https://www.lemonde.fr/en/international/rss_full.xml
 Euronews|FRA|en|world|https://www.euronews.com/rss?level=theme&name=news
-Deutsche Welle|DEU|en|world|https://rss.dw.com/rdf/rss-en-world
+Deutsche Welle|DEU|en|world|https://rss.dw.com/rdf/rss-en-world|live
 NPR|USA|en|world|https://feeds.npr.org/1004/rss.xml
 UN News|UNO|en|world|https://news.un.org/feed/subscribe/en/news/all/rss.xml
 ABC Australia|AUS|en|world|https://www.abc.net.au/news/feed/2942460/rss.xml
@@ -20,10 +21,10 @@ The Straits Times|SGP|en|world|https://www.straitstimes.com/news/world/rss.xml
 AllAfrica|ZAF|en|world|https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf
 Middle East Eye|GBR|en|world|https://www.middleeasteye.net/rss
 MercoPress|URY|en|world|https://en.mercopress.com/rss/
-The Conversation|AUS|en|world|https://theconversation.com/global/articles.atom
+The Conversation|AUS|en|world|https://theconversation.com/global/articles.atom|open=CC BY-ND 4.0
 Crisis Group|BEL|en|world|https://www.crisisgroup.org/rss.xml
-Hespress|MAR|en|morocco|https://en.hespress.com/feed
-Hespress (fr)|MAR|fr|morocco|https://fr.hespress.com/feed
+Hespress|MAR|en|morocco|https://en.hespress.com/feed|live
+Hespress (fr)|MAR|fr|morocco|https://fr.hespress.com/feed|live
 Foreign Policy|USA|en|geopolitics|https://foreignpolicy.com/feed/
 The Diplomat|USA|en|geopolitics|https://thediplomat.com/feed/
 War on the Rocks|USA|en|geopolitics|https://warontherocks.com/feed/
@@ -46,15 +47,15 @@ SCOTUSblog|USA|en|law|https://www.scotusblog.com/feed/
 International Criminal Court|UNO|en|law|https://www.icc-cpi.int/rss/news/all
 Human Rights Watch|USA|en|law|https://www.hrw.org/rss/news
 Amnesty International|GBR|en|law|https://www.amnesty.org/en/feed/
-European Commission|EUR|en|law|https://ec.europa.eu/commission/presscorner/api/rss?language=en&pagesize=30
+European Commission|EUR|en|law|https://ec.europa.eu/commission/presscorner/api/rss?language=en&pagesize=30|live
 Council of the EU|EUR|en|law|https://www.consilium.europa.eu/en/rss/pressreleases.ashx
 European Parliament|EUR|en|law|https://www.europarl.europa.eu/rss/doc/press-releases/en.xml
 US Trade Representative|USA|en|trade|https://ustr.gov/rss.xml
 FreightWaves|USA|en|trade|https://www.freightwaves.com/feed
 The Loadstar|GBR|en|trade|https://theloadstar.com/feed/
-Supply Chain Dive|USA|en|trade|https://www.supplychaindive.com/feeds/news/
+Supply Chain Dive|USA|en|trade|https://www.supplychaindive.com/feeds/news/|live
 SupplyChainBrain|USA|en|trade|https://www.supplychainbrain.com/rss/articles
-World Grain|USA|en|trade|https://www.world-grain.com/rss/articles
+World Grain|USA|en|trade|https://www.world-grain.com/rss/articles|live
 Financial Times|GBR|en|business|https://www.ft.com/world?format=rss
 Economic Times|IND|en|business|https://economictimes.indiatimes.com/rssfeedstopstories.cms
 Bank of England|GBR|en|business|https://www.bankofengland.co.uk/rss/news
@@ -62,14 +63,14 @@ Bank of Japan|JPN|en|business|https://www.boj.or.jp/en/rss/whatsnew.xml
 Central bank speeches, BIS|CHE|en|business|https://www.bis.org/doclist/cbspeeches.rss
 VoxEU|GBR|en|business|https://cepr.org/rss/vox-content
 Project Syndicate|CZE|en|business|https://www.project-syndicate.org/rss
-New York Times|USA|en|world|https://rss.nytimes.com/services/xml/rss/nyt/World.xml
+New York Times|USA|en|world|https://rss.nytimes.com/services/xml/rss/nyt/World.xml|live
 PBS|USA|en|world|https://www.pbs.org/newshour/feeds/rss/world
 Global News|CAN|en|world|https://globalnews.ca/world/feed/
 Semafor|USA|en|world|https://www.semafor.com/rss.xml
 Mexico News Daily|MEX|en|world|https://mexiconewsdaily.com/feed/
 Buenos Aires Times|ARG|en|world|https://www.batimes.com.ar/feed
 Agencia Brasil|BRA|en|world|https://agenciabrasil.ebc.com.br/en/rss/ultimasnoticias/feed.xml|state
-El Pais|ESP|en|world|https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada
+El Pais|ESP|en|world|https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada|live
 ANSA|ITA|en|world|https://www.ansa.it/english/news/english_nr_rss.xml
 Irish Times|IRL|en|world|https://www.irishtimes.com/arc/outboundfeeds/feed-irish-news/
 Notes from Poland|POL|en|world|https://notesfrompoland.com/feed/
@@ -91,18 +92,18 @@ CGTN|CHN|en|world|https://www.cgtn.com/subscribe/rss/section/world.xml|state
 Asia Times|HKG|en|world|https://asiatimes.com/feed/
 Yonhap|KOR|en|world|https://en.yna.co.kr/RSS/news.xml
 Korea Herald|KOR|en|world|https://www.koreaherald.com/rss/newsAll
-CNA|SGP|en|world|https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml
-Rappler|PHL|en|world|https://www.rappler.com/feed/
+CNA|SGP|en|world|https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml|live
+Rappler|PHL|en|world|https://www.rappler.com/feed/|live
 VnExpress|VNM|en|world|https://e.vnexpress.net/rss/news.rss
-Antara|IDN|en|world|https://en.antaranews.com/rss/news.xml|state
-Dawn|PAK|en|world|https://www.dawn.com/feeds/home
+Antara|IDN|en|world|https://en.antaranews.com/rss/news.xml|state live
+Dawn|PAK|en|world|https://www.dawn.com/feeds/home|live
 Africanews|COG|en|world|https://www.africanews.com/feed/rss
 The Africa Report|FRA|en|world|https://www.theafricareport.com/feed/
 Premium Times|NGA|en|world|https://www.premiumtimesng.com/feed
 Daily Maverick|ZAF|en|world|https://www.dailymaverick.co.za/dmrss/
 TSA Algerie|DZA|fr|world|https://www.tsa-algerie.com/feed/
 North Africa Post|MAR|en|morocco|https://northafricapost.com/feed
-Le Matin|MAR|fr|morocco|https://lematin.ma/rssFeed/1
+Le Matin|MAR|fr|morocco|https://lematin.ma/rssFeed/1|live
 Le360|MAR|fr|morocco|https://fr.le360.ma/arc/outboundfeeds/rss/?outputType=xml
 TelQuel|MAR|fr|morocco|https://telquel.ma/feed
 La Vie eco|MAR|fr|morocco|https://www.lavieeco.com/feed/
@@ -111,9 +112,63 @@ EcoActu|MAR|fr|morocco|https://ecoactu.ma/feed/
 Rest of World|USA|en|tech|https://restofworld.org/feed/latest/
 TechCrunch|USA|en|tech|https://techcrunch.com/feed/
 The Register|GBR|en|tech|https://www.theregister.com/headlines.atom
-The Record|USA|en|security|https://therecord.media/feed
-CNBC|USA|en|business|https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362
-MarketWatch|USA|en|business|https://feeds.content.dowjones.io/public/rss/mw_topstories
+The Record|USA|en|security|https://therecord.media/feed|live
+Global Voices|NLD|en|world|https://globalvoices.org/feed/|open=CC BY 3.0
+openDemocracy|GBR|en|geopolitics|https://www.opendemocracy.net/rss/|open=CC BY-NC 4.0
+ProPublica|USA|en|law|https://www.propublica.org/feeds/propublica/main|open=CC BY-NC-ND 3.0
+KFF Health News|USA|en|health|https://kffhealthnews.org/feed/|open=CC BY-NC-ND 4.0
+360info|AUS|en|science|https://360info.org/feed/|open=CC BY 4.0
+The Conversation Africa|ZAF|en|world|https://theconversation.com/africa/articles.atom|open=CC BY-ND 4.0
+The Conversation (fr)|FRA|fr|world|https://theconversation.com/fr/articles.atom|open=CC BY-ND 4.0
+Kremlin|RUS|en|geopolitics|http://en.kremlin.ru/events/president/news/feed|state open=CC BY 4.0
+Pressenza|ITA|en|world|https://www.pressenza.com/feed/
+Inter Press Service|ITA|en|world|https://www.ipsnews.net/feed/
+Democracy Now|USA|en|world|https://www.democracynow.org/democracynow.rss
+OCCRP|NLD|en|law|https://www.occrp.org/en/feed
+ICIJ|USA|en|law|https://www.icij.org/feed/
+Grist|USA|en|climate|https://grist.org/feed/
+Dialogue Earth|GBR|en|climate|https://dialogue.earth/en/feed/
+Social Europe|DEU|en|geopolitics|https://www.socialeurope.eu/feed
+Le Monde (fr)|FRA|fr|world|https://www.lemonde.fr/international/rss_full.xml
+Al-Monitor|USA|en|geopolitics|https://www.al-monitor.com/rss
+The New Arab|GBR|en|world|https://www.newarab.com/rss
+Asharq Al-Awsat|SAU|en|world|https://english.aawsat.com/feed|live
+Haaretz|ISR|en|world|https://www.haaretz.com/srv/haaretz-latest-headlines
+Enab Baladi|SYR|en|world|https://english.enabbaladi.net/feed/
+Mehr News|IRN|en|world|https://en.mehrnews.com/rss|state
+Libya Herald|LBY|en|world|https://libyaherald.com/feed/
+Radio Dabanga|SDN|en|world|https://www.dabangasudan.org/en/all-news/feed
+Khaama Press|AFG|en|world|https://www.khaama.com/feed/
+Amu TV|AFG|en|world|https://amu.tv/feed/
+Radio Okapi|COD|fr|world|https://www.radiookapi.net/feed
+Actu Cameroun|CMR|fr|world|https://actucameroun.com/feed/
+Seneweb|SEN|fr|world|https://www.seneweb.com/feed
+Dakaractu|SEN|fr|world|https://www.dakaractu.com/xml/syndication.rss
+Financial Afrik|SEN|fr|business|https://www.financialafrik.com/feed/
+Capital FM|KEN|en|world|https://www.capitalfm.co.ke/news/feed/
+The New Times|RWA|en|world|https://www.newtimes.co.rw/rssFeed/15
+MyJoyOnline|GHA|en|world|https://www.myjoyonline.com/feed/
+Aujourd’hui le Maroc|MAR|fr|morocco|https://aujourdhui.ma/feed
+Challenge|MAR|fr|morocco|https://www.challenge.ma/feed/
+Malay Mail|MYS|en|world|https://www.malaymail.com/feed/rss/world
+The Irrawaddy|MMR|en|world|https://www.irrawaddy.com/feed
+The Astana Times|KAZ|en|world|https://astanatimes.com/feed/
+The Times of Central Asia|KGZ|en|world|https://timesca.com/feed/
+OC Media|GEO|en|world|https://oc-media.org/feed/
+Civil Georgia|GEO|en|world|https://civil.ge/feed
+ERR News|EST|en|world|https://news.err.ee/rss|live
+LRT|LTU|en|world|https://www.lrt.lt/en/news-in-english?rss
+Ekathimerini|GRC|en|world|https://www.ekathimerini.com/infeeds/rss/nx-rss-feed.xml
+Cyprus Mail|CYP|en|world|https://cyprus-mail.com/feed/
+Romania Insider|ROU|en|world|https://www.romania-insider.com/feed
+Jamaica Gleaner|JAM|en|world|https://jamaica-gleaner.com/feed/rss.xml
+The Haitian Times|HTI|en|world|https://haitiantimes.com/feed/
+The Tico Times|CRI|en|world|https://ticotimes.net/feed
+Havana Times|CUB|en|world|https://havanatimes.org/feed/
+Caracas Chronicles|VEN|en|world|https://www.caracaschronicles.com/feed/
+RNZ Pacific|NZL|en|world|https://www.rnz.co.nz/rss/pacific.xml
+CNBC|USA|en|business|https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362|live
+MarketWatch|USA|en|business|https://feeds.content.dowjones.io/public/rss/mw_topstories|live
 European Central Bank|EUR|en|business|https://www.ecb.europa.eu/rss/press.html
 US Federal Reserve|USA|en|business|https://www.federalreserve.gov/feeds/press_all.xml
 World Trade Organization|UNO|en|business|https://www.wto.org/library/rss/latest_news_e.xml
@@ -148,11 +203,11 @@ Phys.org|GBR|en|science|https://phys.org/rss-feed/
 NASA|USA|en|space|https://www.nasa.gov/feed/
 NASA Earth Observatory|USA|en|space|https://earthobservatory.nasa.gov/feeds/earth-observatory.rss
 SpaceNews|USA|en|space|https://spacenews.com/feed/
-Mongabay|USA|en|climate|https://news.mongabay.com/feed/
-Carbon Brief|GBR|en|climate|https://www.carbonbrief.org/feed/
+Mongabay|USA|en|climate|https://news.mongabay.com/feed/|open=CC BY-ND 4.0
+Carbon Brief|GBR|en|climate|https://www.carbonbrief.org/feed/|open=CC BY-NC-ND 4.0
 Inside Climate News|USA|en|climate|https://insideclimatenews.org/feed/
 WHO|UNO|en|health|https://www.who.int/rss-feeds/news-english.xml
 ECDC|SWE|en|health|https://www.ecdc.europa.eu/en/taxonomy/term/1307/feed
 ReliefWeb|UNO|en|aid|https://reliefweb.int/updates/rss.xml
 BBC Football|GBR|en|sport|https://feeds.bbci.co.uk/sport/football/rss.xml
-Lichess|FRA|en|sport|https://lichess.org/@/Lichess/blog.atom`.split('\n').map((l) => { const [site, from, lang, topic, url, state] = l.split('|'); return { site, from, lang, topic, url, ...(state ? { state: 1 } : {}) }; });
+Lichess|FRA|en|sport|https://lichess.org/@/Lichess/blog.atom`.split('\n').map((l) => { const [site, from, lang, topic, url, marks = ''] = l.split('|'), open = /open=(.+?)(?= live|$)/.exec(marks)?.[1]; return { site, from, lang, topic, url, ...(/^state/.test(marks) ? { state: 1 } : {}), ...(open ? { open } : {}), ...(/live$/.test(marks) ? { live: 1 } : {}) }; });

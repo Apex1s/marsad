@@ -2,7 +2,7 @@
 import { get } from '../core/imagery.js';
 import { isoDay } from '../core/geo.js';
 import { COUNTRY, EXTRA } from '../core/names.js';
-import { itemsOf, tagOf } from './rss.mjs';
+import { itemsOf, tagOf } from '../core/rss.js';
 
 const UA = { headers: { 'user-agent': 'Marsad (https://github.com/Apex1s/marsad)' } };
 const text = async (url, ms = 30000) => (await get(url, { ...UA, timeout: ms }, 2)).text();

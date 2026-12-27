@@ -1,11 +1,28 @@
 name: Fresh
-# Every half hour: news, laws, disasters, prices, dates and signs.
+# News, laws, disasters, prices, dates and signs, every half hour or so.
+# GitHub skips many scheduled runs, so more are asked for than needed. A run stops at once when the data is still young.
 on:
   schedule:
-    - cron: "8,38 * * * *"
+    - cron: "3,13,23,33,43,53 * * * *"
   workflow_dispatch:
 jobs:
+  due:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.age.outputs.go }}
+    steps:
+      - id: age
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/${{ github.repository }}/commits/data" -q .commit.committer.date || echo 2000-01-01)
+          age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 60 )); echo "The data is $age minutes old."
+          if [ "$age" -ge 24 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
   fresh:
+    needs: due
+    if: needs.due.outputs.go == 'true'
     uses: ./.github/workflows/site.yml
     with:
       mode: quick

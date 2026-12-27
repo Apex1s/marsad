@@ -143,7 +143,7 @@ await look('rates', 11, (old) => watch.rates(old, book));
 await look('ahead', 11, (old) => watch.ahead(old, book, seen.rules ?? []));
 await guard('risk', 11, watch.risk);
 const tradeFile = path.join(out, 'trade.json'), trade = await readJson(tradeFile, null);
-if (!trade || Date.now() - new Date(trade.asof) > 30 * 864e5) try { await save('trade.json', await watch.trade()); console.log('trade: ok'); } catch (e) { console.log(`trade: ${e.message}`); }
+if (trade?.v !== 2 || Date.now() - new Date(trade.asof) > 30 * 864e5) try { await save('trade.json', await watch.trade()); console.log('trade: ok'); } catch (e) { console.log(`trade: ${e.message}`); }
 
 // What is usual: news per country and exchange rates of the last days.
 past.news ??= {}; past.fx ??= {};

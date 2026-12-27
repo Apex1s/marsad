@@ -8,6 +8,9 @@ import { $, $$, esc, safeUrl, shortDate, toast, store, download, lineChart } fro
 import { CATS, createMap, points, nightShape, satelliteShapes } from './map.js';
 import * as sv from './services.js';
 import * as wd from './world.js';
+import { inMorocco } from './morocco.js';
+import { readFeed } from '../core/rss.js';
+import { joinStories } from '../core/stories.js';
 import * as chat from './assistant.js';
 
 const REPO = 'https://github.com/Apex1s/marsad';
@@ -327,7 +330,7 @@ async function geocode(text) {
   return r.map((x) => {
     const [s, n, w, e] = x.boundingbox.map(Number);
     const half = Math.max((n - s) * 55, (e - w) * 55 * Math.cos((x.lat * Math.PI) / 180));
-    return { id: `osm${x.place_id}`, name: x.name || x.display_name.split(',')[0], country: x.display_name, lat: +x.lat, lon: +x.lon, km: Math.min(12, Math.max(2, Math.round(half * 10) / 10)) };
+    return { id: `osm${x.place_id}`, name: x.name || x.display_name.split(',')[0], country: inMorocco(x.display_name), lat: +x.lat, lon: +x.lon, km: Math.min(12, Math.max(2, Math.round(half * 10) / 10)) };
   });
 }
 async function ask(text) {
@@ -748,15 +751,39 @@ async function loadKept(land) {
   if (!('caches' in window)) return;
   await Promise.all(Object.keys(FILES).map(async (n) => { const r = await caches.match(`data/${n}.json`, { ignoreSearch: true }).catch(() => null); if (r && !S.landed?.has(n) && take(n, await r.json().catch(() => null))) land(n); }));
 }
-const clock = () => { const at = S.news?.asof ?? S.state.asof; $('#asof').textContent = at ? `Updated ${sv.ago(at)}` : ''; };
+// Between two runs of the job, the browser itself reads the outlets that allow it, so the page is never older than its reader.
+const LIVE_EVERY = 12 * 6e4;
+async function liveNews(land) {
+  const news = S.news; if (!news || S.partial || S.liveBusy || document.hidden || navigator.connection?.saveData) return 0;
+  if (Date.now() - Math.max(+new Date(news.asof), S.liveAt ?? 0) < LIVE_EVERY) return 0;
+  S.liveBusy = true;
+  try {
+    const items = [], from = (news.sources ?? []).filter((x) => x.live), cut = Date.now() - 2 * 864e5; let ok = 0;
+    await Promise.all(from.map(async (x) => {
+      try {
+        const r = await fetch(x.live, { signal: AbortSignal.timeout(15000), credentials: 'omit' }); if (!r.ok) return;
+        items.push(...readFeed(await r.text()).filter((n) => +new Date(n.date) > cut).slice(0, 40).map(({ text, ...n }) => ({ ...n, site: x.site, from: x.from, lang: x.lang, topic: x.topic }))); ok++;
+      } catch { /* the next round tries again */ }
+    }));
+    if (ok < 3 || S.news !== news) return 0;
+    const { stories, fresh } = joinStories(news.stories, items, S.places);
+    S.news = { ...news, stories }; S.liveAt = Date.now(); clock();
+    land?.(fresh);
+    return fresh;
+  } finally { S.liveBusy = false; }
+}
+const offer = (n) => { if (!n) return; if (['today', 'news'].includes(S.tab) && !$('#body').scrollTop && !document.activeElement?.closest?.('#body input')) return render(); $('#fresh').hidden = false; $('#fresh').textContent = `${n} new ${n === 1 ? 'story' : 'stories'}`; };
+const clock = () => { const at = Math.max(+new Date(S.news?.asof ?? S.state.asof ?? 0), S.liveAt ?? 0); $('#asof').textContent = at ? `Updated ${sv.ago(at)}` : ''; };
 // New data arrives while the page is open. Reading is never interrupted: a button offers the new stories.
 async function refresh() {
-  if (document.hidden || Date.now() - S.checked < 9.5 * 6e4) return;
+  if (document.hidden) return;
+  if (Date.now() - S.checked < 9.5 * 6e4) return void liveNews(offer);
   S.checked = Date.now();
   const n = await loadData().catch(() => 0);
   if (n) { $('#fresh').hidden = false; $('#fresh').textContent = `${n} new ${n === 1 ? 'story' : 'stories'}`; }
   drawPlaces();
   if (S.tab === 'today' && !$('#body').scrollTop) render();
+  liveNews(offer);
   for (const l of ['alerts', 'lanes', 'newsdots', 'signs']) if (liveOn(l)) loadLive(l);
 }
 setInterval(() => { clock(); refresh(); }, 6e4);
@@ -789,4 +816,5 @@ requestAnimationFrame(() => setTimeout(startMap));
 if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => { if (liveOn('sats')) loadLive('sats'); if (liveOn('dark')) loadLive('dark'); }, 5000);
 await Promise.all([kept, files]);
+liveNews(offer);
 refreshMine();

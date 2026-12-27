@@ -12,8 +12,8 @@ import { groupPasses } from '../core/imagery.js';
 import { describeOptical, compareOptical, coverOnBoth, findVessels } from '../core/analysis.js';
 import { judge, METHODS } from '../core/measure.js';
 import { readQuestion } from '../core/ask.js';
-import { readFeed } from '../scripts/rss.mjs';
-import { groupStories, searchStories } from '../core/stories.js';
+import { readFeed } from '../core/rss.js';
+import { groupStories, joinStories, searchStories } from '../core/stories.js';
 import { findCountries } from '../core/names.js';
 import { supported, copies, sameFigures, tooManyFigures } from '../core/check.js';
 import { numbersAgree, writeAnswer } from '../core/report.js';
@@ -253,4 +253,31 @@ test('war words are told from trade talk and cyber crime', () => {
   for (const x of ['Vessel struck as air attack kills two', 'US naval blockade tightens', 'Trois morts dans des affrontements']) assert.ok(s(x), x);
   for (const x of ['US and China extend trade truce', 'Trade war hits farmers', 'Ransomware attack shuts hospital', 'Heart attacks fall in Japan']) assert.ok(!s(x), x);
   assert.deepEqual(countrySigns({ stories: [], diary: Array(3).fill({ cat: 'Armed conflicts and attacks', where: ['COD'], date: '2026-12-20' }), outbreaks: [{ title: 'Ebola', date: ago(48), where: findCountries('Ebola, Democratic Republic of the Congo'), url: 'x' }] }).map((x) => [x.code, x.signs.length]), [['COD', 2]]);
+});
+test('fresh headlines join the stories already there', () => {
+  const old = groupStories([{ title: 'Tanker catches fire near Strait of Hormuz after mine blast', url: 'https://a.org/1', date: ago(5), site: 'A', from: 'GBR', lang: 'en', topic: 'world' }]);
+  const { stories, fresh } = joinStories(old, [{ title: 'Tanker on fire near Strait of Hormuz after hitting mine', url: 'https://b.org/2', date: ago(1), site: 'B', from: 'IND', lang: 'en', topic: 'world' }, { title: 'Morocco opens new high speed railway to Marrakech', url: 'https://b.org/3', date: ago(1), site: 'B', from: 'IND', lang: 'en', topic: 'world' }, { title: 'Copy', url: 'https://a.org/1', date: ago(1), site: 'A', from: 'GBR', lang: 'en', topic: 'world' }]);
+  assert.equal(stories.length, 2); assert.equal(fresh, 1);
+  const s = stories.find((x) => x.id === old[0].id); assert.deepEqual([s.by.length, s.nations], [2, 2]); assert.equal(old[0].by.length, 1);
+});
+test('Morocco is one country, from Tangier to Lagouira', async () => {
+  assert.deepEqual(findCountries('New port works start in Dakhla'), ['MAR']); assert.deepEqual(findCountries('Western Sahara talks'), ['MAR']);
+  const { inMorocco, isLine, touches } = await import('../web/morocco.js');
+  assert.equal(inMorocco('Laayoune, Laayoune-Sakia El Hamra, Western Sahara'), 'Laayoune, Laayoune-Sakia El Hamra, Morocco'); assert.equal(inMorocco('Rabat, Morocco'), 'Rabat, Morocco'); assert.equal(inMorocco(undefined), '');
+  assert.ok(isLine(255, 130, 40, 255) && isLine(255, 130, 40, 90) && !isLine(255, 255, 255, 255) && !isLine(85, 85, 85, 200));
+  assert.ok(touches(3, 3, 3) && !touches(5, 16, 11));
+  const row = (a, b, v, HS4) => ({ 'Exporter Country ID': `af${a}`, 'Importer Country ID': `af${b}`, 'Trade Value': v, HS4 });
+  const t = readTrade([row('mar', 'esp', 6e9), row('esh', 'esp', 2e9), row('mar', 'esh', 1e9)], [row('mar', 'x', 4e9, 'Fish'), row('esh', 'x', 2e9, 'Fish')], []);
+  assert.equal(t.ESH, undefined); assert.equal(t.MAR.x, 8e9); assert.deepEqual(t.MAR.sells, [['Fish', 75]]);
+});
+
+test('the dividing line goes, orange and dark dashes both, and the town name stays', async () => {
+  const { clean } = await import('../web/morocco.js'), w = 32, d = new Uint8ClampedArray(w * w * 4), m = new Uint8ClampedArray(w * w * 4).fill(255);
+  const put = (x, y, c) => d.set(c, (y * w + x) * 4), at = (x, y) => d[(y * w + x) * 4 + 3];
+  for (let x = 0; x < w; x++) { put(x, 3, x % 6 < 3 ? [255, 130, 40, 255] : [90, 90, 95, 255]); put(x, 4, [90, 90, 95, 120]); }
+  put(15, 20, [230, 230, 230, 255]); put(16, 20, [20, 20, 20, 160]);
+  clean(d, m, w);
+  for (let x = 0; x < w; x++) assert.equal(at(x, 3) + at(x, 4), 0);
+  assert.equal(at(15, 20), 255); assert.equal(at(16, 20), 160);
+  put(2, 2, [90, 90, 95, 255]); m.fill(0); clean(d, m, w); assert.equal(at(2, 2), 255);
 });

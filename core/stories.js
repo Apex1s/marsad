@@ -61,6 +61,29 @@ export function groupStories(items, places = []) {
   }).sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 
+// Adds fresh headlines to stories that are already grouped, without renaming any of them.
+export function joinStories(stories, items, places = []) {
+  const known = new Set(stories.flatMap((s) => s.by.map((b) => b.url))), seen = new Set();
+  const groups = groupStories(items.filter((n) => !known.has(n.url) && !seen.has(n.url) && seen.add(n.url)), places);
+  const list = stories.map((s) => ({ ...s })), bags = list.map((s) => new Set(words(s.title))), df = new Map();
+  for (const b of bags) for (const w of b) df.set(w, (df.get(w) ?? 0) + 1);
+  const idf = (w) => Math.log(1 + list.length / (df.get(w) ?? 1)), size = (b) => Math.sqrt([...b].reduce((t, w) => t + idf(w) ** 2, 0));
+  let fresh = 0;
+  for (const g of groups) {
+    const w = new Set(words(g.title)); let best = null, top = 0;
+    bags.forEach((b, i) => {
+      if (list[i].lang !== g.lang || Math.abs(new Date(g.date) - new Date(list[i].date)) > 60 * 36e5) return;
+      const both = [...w].filter((x) => b.has(x)); if (both.length < 3) return;
+      const sim = both.reduce((t, x) => t + idf(x) ** 2, 0) / (size(w) * size(b)); if (sim >= 0.42 && sim > top) { top = sim; best = list[i]; }
+    });
+    if (!best) { list.push(g); fresh++; continue; }
+    const more = g.by.filter((b) => !best.by.some((x) => x.site === b.site)); if (!more.length) continue;
+    best.by = [...more, ...best.by].sort((a, b) => (a.date < b.date ? 1 : -1)); best.date = best.by[0].date; best.nations = new Set(best.by.map((b) => b.from)).size;
+    best.topics = [...new Set([...best.topics, ...g.topics])];
+  }
+  return { stories: list.sort((a, b) => (a.date < b.date ? 1 : -1)), fresh };
+}
+
 const VAGUE = new Set(['strait', 'port', 'mine', 'mines', 'anchorage', 'complex', 'bay', 'sample', 'field', 'campus', 'plant', 'farm', 'tank', 'los', 'angeles', 'long', 'beach', 'basin', 'delaware', 'aurora', 'abilene', 'mount', 'pleasant', 'silver', 'peak', 'chemical', 'dead', 'sea', 'pond', 'potash', 'memphis', 'istanbul', 'singapore', 'gibraltar', 'island', 'aluminium', 'bahrain', 'jebel', 'ali', 'new', 'wale', 'dalle']);
 export function mentions(text, place) {
   const t = ` ${fold(text).replace(/[^\p{L}\d]+/gu, ' ')} `;

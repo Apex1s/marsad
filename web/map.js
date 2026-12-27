@@ -1,5 +1,6 @@
 // The map: globe, base images, places and live layers.
 import { isoDay } from '../core/geo.js';
+import { wholeMorocco } from './morocco.js';
 export const CATS = {
   shipping: ['Shipping lanes', '#3f9bff'], ports: ['Ports', '#12b8a6'], fertilizer: ['Fertilizer', '#86c232'], metals: ['Metals and mines', '#f0743e'],
   energy: ['Energy', '#f5b916'], battery: ['Battery metals', '#e36bc8'], datacentres: ['Data centres', '#a99cff'], mine: ['My places', '#ffffff'],
@@ -16,6 +17,7 @@ export function createMap() {
   const text = (size, extra = {}) => ({ 'text-font': ['Archivo'], 'text-size': size, 'text-offset': [0, 1.1], 'text-anchor': 'top', 'text-optional': true, ...extra });
   const halo = { 'text-color': '#fff', 'text-halo-color': '#0b0a24', 'text-halo-width': 1.6 };
   const geo = (extra) => ({ type: 'geojson', data: empty, ...extra });
+  wholeMorocco(maplibregl);
   const map = new maplibregl.Map({
     container: 'map', center: [-2, 24], zoom: 2, minZoom: 0.6, maxZoom: 17, attributionControl: false, maxPitch: 60,
     style: {
@@ -25,7 +27,7 @@ export function createMap() {
         mosaic: raster('https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg', 14, '<a href="https://s2maps.eu">Sentinel-2 cloudless</a> by <a href="https://eox.at">EOX</a> (Copernicus 2016)'),
         daily: raster(dailyTiles(isoDay(Date.now() - 864e5)), 9, 'NASA GIBS, NOAA-20 VIIRS'),
         night: raster(`${GIBS}/VIIRS_CityLights_2012/default/2012-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg`, 8, 'NASA Earth at Night'),
-        names: raster('https://tiles.maps.eox.at/wmts/1.0.0/overlay_bright_3857/default/g/{z}/{y}/{x}.png', 14, '© OpenStreetMap contributors, overlay by EOX'),
+        names: raster('names://tiles.maps.eox.at/wmts/1.0.0/overlay_bright_3857/default/g/{z}/{y}/{x}.png', 14, '© OpenStreetMap contributors, overlay by EOX, Morocco’s outline from Natural Earth'),
         dark: geo(), orbits: geo(), sats: geo(), quakes: geo(), hazards: geo(), alerts: geo(), newsdots: geo(), signs: geo(), lanes: geo(), frame: geo(),
         places: geo({ cluster: true, clusterRadius: 34, clusterMaxZoom: 7 }),
       },
