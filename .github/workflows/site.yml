@@ -46,7 +46,7 @@ jobs:
         run: |
           if git ls-remote --exit-code --heads origin data > /dev/null; then
             git fetch -q --depth=1 origin data
-            for f in state news world countries brief watch pulse trade; do git show "FETCH_HEAD:$f.json" > "data/$f.json" 2>/dev/null || rm -f "data/$f.json"; done
+            for f in state news world countries brief watch pulse trade conflicts sanctions tenders heat history; do git show "FETCH_HEAD:$f.json" > "data/$f.json" 2>/dev/null || rm -f "data/$f.json"; done
           fi
           mkdir -p data/pics
           if git ls-remote --exit-code --heads origin pics > /dev/null; then git fetch -q --depth=1 origin pics && git archive FETCH_HEAD | tar x -C data/pics; fi

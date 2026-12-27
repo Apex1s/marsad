@@ -1,0 +1,5 @@
+sea.json and ports.json are derived from searoute-py (https://github.com/genthalili/searoute-py), Copyright Gent Halili,
+licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+The sea lanes come from the Global Shipping Lane Network of Oak Ridge National Laboratory (CTA Transportation Network Group, 2000), enriched by Eurostat (https://github.com/eurostat/searoute).
+Changes made for Marsad: rounded to three decimals, river and Arctic links left out, stored as differences; inland depots left out of the ports, some names updated, a few ports added.
+Distributed on an "AS IS" basis, without warranties or conditions of any kind.

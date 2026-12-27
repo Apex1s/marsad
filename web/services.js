@@ -4,6 +4,8 @@ import { weight, searchStories } from '../core/stories.js';
 import { countryName } from '../core/names.js';
 import { days } from '../core/geo.js';
 import * as wd from './world.js';
+import * as tl from './tools.js';
+import { oneSided, silentAtHome } from '../core/angles.js';
 import { inMorocco } from './morocco.js';
 
 export const TOPICS = { world: 'World', geopolitics: 'Geopolitics', morocco: 'Morocco', business: 'Economy', trade: 'Trade', law: 'Law', energy: 'Energy', metals: 'Metals', fertilizer: 'Fertilizer', shipping: 'Shipping', tech: 'Tech and AI', science: 'Science', space: 'Space', climate: 'Climate', health: 'Health', security: 'Cyber security', aid: 'Aid', sport: 'Sport' };
@@ -35,6 +37,8 @@ export function newsView() {
   const shown = list.filter((s) => f.topic === 'all' || s.topics.includes(f.topic));
   // Under the radar: several outlets carry it, but none from the United States or Britain.
   if (f.sort === 'radar') shown.splice(0, shown.length, ...shown.filter((s) => s.by.length > 1 && !s.by.some((b) => b.from === 'USA' || b.from === 'GBR') && !s.topics.includes('sport')));
+  if (f.sort === 'side') shown.splice(0, shown.length, ...shown.filter((s) => oneSided(s) && !s.topics.includes('sport')));
+  if (f.sort === 'silent') shown.splice(0, shown.length, ...shown.filter((s) => !s.topics.includes('sport') && silentAtHome(s)));
   if (f.sort === 'open') { const free = new Set((S.news.sources ?? []).filter((x) => x.open).map((x) => x.site)); shown.splice(0, shown.length, ...shown.filter((s) => s.by.some((b) => free.has(b.site)))); }
   if (!f.q.trim()) shown.sort(f.sort === 'new' ? (a, b) => (a.date < b.date ? 1 : -1) : (a, b) => weight(b) - weight(a));
   const where = Object.entries(all.reduce((t, s) => { for (const w of s.where) t[w] = (t[w] ?? 0) + 1; return t; }, {})).sort((a, b) => b[1] - a[1]);
@@ -42,10 +46,12 @@ export function newsView() {
   return `<label class="sr" for="findNews">Search the news</label><input id="findNews" class="search" type="search" placeholder="Search ${all.length} stories" value="${esc(f.q)}">
     <div class="chips scroll">${['all', ...topics].map((t) => `<button data-topic="${t}" aria-pressed="${f.topic === t}">${t === 'all' ? 'All' : TOPICS[t]}</button>`).join('')}</div>
     <div class="picks"><label class="sr" for="newsWhere">Country in the news</label><select id="newsWhere"><option value="">Any country</option>${where.slice(0, 70).map(([w, n]) => `<option value="${w}" ${f.where === w ? 'selected' : ''}>${esc(nation(w))} (${n})</option>`).join('')}</select>
-      <label class="sr" for="newsSort">Order</label><select id="newsSort"><option value="top">Top first</option><option value="new" ${f.sort === 'new' ? 'selected' : ''}>Newest</option><option value="radar" ${f.sort === 'radar' ? 'selected' : ''}>Under the radar</option><option value="open" ${f.sort === 'open' ? 'selected' : ''}>Free to republish</option></select>
+      <label class="sr" for="newsSort">Order</label><select id="newsSort"><option value="top">Top first</option><option value="new" ${f.sort === 'new' ? 'selected' : ''}>Newest</option><option value="radar" ${f.sort === 'radar' ? 'selected' : ''}>Under the radar</option><option value="side" ${f.sort === 'side' ? 'selected' : ''}>Told by one side</option><option value="silent" ${f.sort === 'silent' ? 'selected' : ''}>Silent at home</option><option value="open" ${f.sort === 'open' ? 'selected' : ''}>Free to republish</option></select>
       <label class="sr" for="newsLang">Language</label><select id="newsLang"><option value="all">EN + FR</option><option value="en" ${f.lang === 'en' ? 'selected' : ''}>English</option><option value="fr" ${f.lang === 'fr' ? 'selected' : ''}>Français</option></select></div>
     ${f.where ? `<button class="btn" data-country="${f.where}" style="margin:4px 0 6px">${esc(nation(f.where))}: profile and figures</button>` : ''}
     ${f.sort === 'radar' ? '<p class="soft small">Carried by at least two outlets, none of them American or British.</p>' : ''}
+    ${f.sort === 'side' ? '<p class="soft small">Carried by three outlets or more, all based in the same part of the world. I found no headline like it elsewhere among those I read.</p>' : ''}
+    ${f.sort === 'silent' ? '<p class="soft small">About a country, carried by four outlets or more abroad, with no headline like it among the outlets I read in that country. I read English and French editions only.</p>' : ''}
     ${f.sort === 'open' ? '<p class="soft small">From outlets that publish under a Creative Commons licence. Open the story to see which one, and check the article itself: some photos and guest texts are excluded.</p>' : ''}
     ${shown.slice(0, S.newsMore ?? 30).map(storyRow).join('') || '<p class="empty">No story matches. Try another word or topic.</p>'}
     ${shown.length > (S.newsMore ?? 30) ? '<button class="btn" data-do="moreNews" style="margin-top:12px">Show more</button>' : ''}
@@ -63,9 +69,11 @@ export function openStory(id) {
     ${s.line ? `<div><p class="said">${esc(s.line)}</p>${s.fr ? `<p lang="fr" class="soft" style="margin-top:6px">${esc(s.fr)}</p>` : ''}<p class="soft small" style="margin-top:6px">Written by ${esc(c.S.news.writer)}${s.fr ? ` and translated by ${esc(c.S.news.translator)}` : ''}, open models, and checked automatically against the outlets below. Mistakes remain possible.</p></div>` : ''}
     ${spots.length ? `<div class="btns">${spots.map((p) => `<button class="btn main" data-place="${esc(p.id)}">See ${esc(p.name)} from space</button>`).join('')}</div>` : ''}
     <div><h3>${s.by.length > 1 ? 'How each outlet puts it' : 'Read it'}</h3>${s.by.map((b) => `<a class="news" href="${safeUrl(b.url)}" target="_blank" rel="noopener noreferrer"><span>${esc(b.title)}</span><span class="soft">${esc(b.site)}, ${esc(nation(b.from))}${state.has(b.site) ? ', state-run' : ''}, ${ago(b.date)}${open.has(b.site) ? `. Openly licensed, ${esc(open.get(b.site))}` : ''}</span></a>`).join('')}${first ? `<p class="soft small" style="margin-top:8px">Earliest headline among them: ${esc(first.site)}, ${ago(first.date)}.</p>` : ''}</div>
+    ${tl.tellers(s)}
     ${s.by.length === 1 ? '<p class="box small">One outlet only so far. Wait for a second source before relying on it.</p>' : ''}
     ${s.where.length ? `<div><h3>Countries in this story</h3><div class="chips">${s.where.map((w) => `<button data-country="${w}">${esc(nation(w))}</button>`).join('')}</div></div>` : ''}
-    ${near.length ? `<div><h3>Related</h3>${near.map(storyRow).join('')}</div>` : ''}`);
+    ${near.length ? `<div><h3>Related</h3>${near.map(storyRow).join('')}</div>` : ''}
+    <div class="btns"><button class="btn" data-copy="story=${esc(s.id)}">Copy link</button></div>`);
   const at = c.S.countries?.list[s.where[0]];
   if (spots[0]) c.flyTo(spots[0], 6); else if (at) c.flyTo(at, 3.6);
 }
@@ -96,10 +104,10 @@ export function marketsView() {
   const codes = MONEY.filter((m) => fx?.rates[m]);
   const pick = (id, v) => `<select id="${id}" aria-label="Currency">${codes.map((m) => `<option ${m === v ? 'selected' : ''}>${m}</option>`).join('')}</select>`;
   const r = fx && rate(conv.from, conv.to);
-  return `<h2>Markets</h2>
-    ${fx ? `<section class="sec" style="margin-top:12px"><h3>Convert money</h3><div class="conv"><input id="convN" type="number" inputmode="decimal" min="0" value="${esc(conv.n)}" aria-label="Amount">${pick('convFrom', conv.from)}<button class="round" data-do="swap" aria-label="Swap currencies">⇄</button>${pick('convTo', conv.to)}</div>
+  return `${fx ? `<section class="sec" style="margin-top:12px"><h3>Convert money</h3><div class="conv"><input id="convN" type="number" inputmode="decimal" min="0" value="${esc(conv.n)}" aria-label="Amount">${pick('convFrom', conv.from)}<button class="round" data-do="swap" aria-label="Swap currencies">⇄</button>${pick('convTo', conv.to)}</div>
       <p class="big2 num" id="convOut">${num(conv.n * r, 2)} ${conv.to}</p><p class="soft small">1 ${conv.from} is ${num(r, 4)} ${conv.to}. Middle rate of ${shortDate(fx.date)}, banks add a margin. <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">Rates By Exchange Rate API</a></p></section>` : ''}
     ${wd.ratesHtml()}
+    ${tl.curveHtml()}
     ${['Risk and money', 'Energy', 'Metals', 'Food'].map((g) => { const l = list.filter((m) => m.group === g); return l.length ? `<section class="sec"><h3>${g}</h3>${l.map(priceRow).join('')}</section>` : ''; }).join('')}
     ${w.fertilizer?.length ? `<section class="sec"><h3>Fertilizer</h3><table><thead><tr><th>Trade price</th><th>$/tonne</th><th>Month</th></tr></thead><tbody>${w.fertilizer.map((f) => `<tr><td>${esc(f.name)}</td><td>${num(f.value, 0)}</td><td>${new Date(f.date).toLocaleDateString('en-GB', { month: 'short', year: '2-digit', timeZone: 'UTC' })}</td></tr>`).join('')}</tbody></table><p class="soft small" style="margin-top:8px">Averages of what importers paid, from <a href="https://apex1s.github.io/PriceWatch/" target="_blank" rel="noopener">PriceWatch</a>.</p></section>` : ''}
     <section class="sec"><h3>Crypto, live</h3><div id="crypto">${cryptoRows()}</div></section>
@@ -153,7 +161,7 @@ export function openCountry(code) {
   c.S.country = code;
   const on = c.S.lands.includes(code);
   c.openSheet(k.name, `${esc([k.capital && `Capital ${k.capital}`, k.region].filter(Boolean).join('. '))}`, `
-    <div class="btns"><button class="btn ${on ? '' : 'main'}" data-follow="${code}">${on ? 'Stop following' : 'Follow this country'}</button><button class="btn" data-askfor="What is happening in ${esc(k.name)}?">Latest news</button></div>
+    <div class="btns"><button class="btn ${on ? '' : 'main'}" data-follow="${code}">${on ? 'Stop following' : 'Follow this country'}</button><button class="btn" data-askfor="What is happening in ${esc(k.name)}?">Latest news</button><button class="btn" data-copy="country=${code}">Copy link</button></div>
     ${wd.profileTop(code)}
     <div><table><thead><tr><th>Figure</th><th>${esc(k.name)}</th><th>${other ? esc(other.name) : 'World rank'}</th></tr></thead><tbody>${book.facts.filter((f) => k.facts[f.key]).map((f) => `<tr><td>${esc(f.label)} <span class="soft">${k.facts[f.key][1]}</span></td><td>${factText(f, k.facts[f.key][0])}</td><td>${other ? (other.facts[f.key] ? factText(f, other.facts[f.key][0]) : 'no data') : rank(f.key)}</td></tr>`).join('')}</tbody></table></div>
     <label class="form" style="display:block">Compare with <select id="versus"><option value="">World rank</option>${Object.entries(book.list).filter(([x, v]) => x !== code && v.facts.pop).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([x, v]) => `<option value="${x}" ${x === c.S.versus ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
@@ -161,6 +169,7 @@ export function openCountry(code) {
     <div><h3>In the news</h3>${news.slice(0, 8).map(storyRow).join('') || '<p class="soft">No story in the last days.</p>'}</div>
     ${wd.profileMore(code)}
     ${spots.length ? `<div><h3>Watched from space</h3><div class="chips">${spots.map((p) => `<button data-place="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div></div>` : ''}
+    <p class="soft small"><a href="${c.live}feeds/${code}.xml" target="_blank" rel="noopener">News feed on ${esc(k.name)}</a>, for any news reader, Slack, Teams or Discord.</p>
     <p class="soft small">Figures from the World Bank, forecasts and debt from the IMF, people who fled from the UN refugee agency. Rank 1 is the highest value, which is not always the best.</p>`);
   c.flyTo(k, 4);
   wd.holidaysHtml(code).then((h) => { const b = $(`[data-holidays=${code}]`); if (b) b.innerHTML = h; }).catch(() => {});

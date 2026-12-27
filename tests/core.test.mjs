@@ -281,3 +281,65 @@ test('the dividing line goes, orange and dark dashes both, and the town name sta
   assert.equal(at(15, 20), 255); assert.equal(at(16, 20), 160);
   put(2, 2, [90, 90, 95, 255]); m.fill(0); clean(d, m, w); assert.equal(at(2, 2), 255);
 });
+
+test('sea routes: known distances, detours and a gulf with no way out', async () => {
+  const fs = await import('node:fs'), R = await import('../core/route.js');
+  const read = (f) => JSON.parse(fs.readFileSync(new URL(`../web/vendor/${f}`, import.meta.url), 'utf8'));
+  const sea = R.readSea(read('sea.json')), ports = read('ports.json'), at = (n, c) => ports.find((p) => p[0] === n && p[1] === c).slice(2, 4);
+  const miles = (a, b, shut) => { const r = R.findRoute(sea, a, b, shut); return r && R.nautical(r.km); }, near = (v, t) => assert.ok(Math.abs(v / t - 1) < 0.04, `${v} against ${t}`);
+  const shanghai = at('Shanghai', 'CHN'), rotterdam = at('Rotterdam', 'NLD'), gulf = at('Ras Tanura', 'SAU');
+  near(miles(shanghai, rotterdam), 10525); near(miles(shanghai, rotterdam, ['suez', 'panama']), 13843); near(miles(gulf, rotterdam), 6436); near(miles(gulf, rotterdam, ['suez']), 11169); near(miles(shanghai, at('Los Angeles', 'USA')), 5700); near(miles(at('Casablanca', 'MAR'), at('New York', 'USA')), 3180);
+  assert.equal(R.findRoute(sea, gulf, rotterdam, ['ormuz']), null);
+  const open = R.findRoute(sea, shanghai, rotterdam); assert.deepEqual(open.via, ['malacca', 'babalmandab', 'suez', 'gibraltar']);
+  for (let i = 1; i < open.line.length; i++) assert.ok(Math.abs(open.line[i][0] - open.line[i - 1][0]) <= 180);
+  const hop = R.findRoute(sea, at('Safi', 'MAR'), at('Jorf Lasfar', 'MAR')); assert.ok(R.nautical(hop.km) < 100);
+  assert.ok(ports.some((p) => p[0] === 'Laayoune' && p[1] === 'MAR') && ports.some((p) => p[0] === 'Dakhla' && p[1] === 'MAR') || ports.some((p) => p[0] === 'Laayoune' && p[1] === 'MAR'));
+});
+
+test('sanctions lists: each format is read, names match with small mistakes, common words do not', async () => {
+  const M = await import('../scripts/more.mjs'), L = await import('../core/lists.js');
+  const us = M.american('_id,source,entity_number,type,programs,name,title,addresses,vessel_flag,alt_names,citizenships,dates_of_birth,nationalities,ids\n1,Specially Designated Nationals (SDN) - Treasury Department,1,Vessel,CUBA,EBANO,,,Panama,ANA I; SAND SWAN,,,,"IMO 7406784, Vessel Registration"\n2,Entity List (EL) - Bureau of Industry and Security,,,,"Example Trading, Ltd.",,"1 Road, Beijing, CN",,,,,,\n');
+  assert.equal(us[0].kind, 's'); assert.ok(us[0].also.includes('IMO 7406784')); assert.equal(us[1].where, 'CN'); assert.equal(us[1].why, 'Entity List');
+  const uk = M.british('Report Date: 23-Dec-2026\nUnique ID,Name 6,Name 1,Name 2,Name 3,Name 4,Name 5,Name type,Regime Name,Designation Type,D.O.B,Nationality(/ies),Address Country,Current believed flag of ship,IMO number\nX1,DOE,JOHN,,,,,Primary Name,The Russia (Sanctions) (EU Exit) Regulations 2019,Individual,01/02/1960,Russia,,,\nX1,DOH,JON,,,,,Alias,The Russia (Sanctions) (EU Exit) Regulations 2019,Individual,,,,,\n');
+  assert.deepEqual([uk.length, uk[0].name, uk[0].also, uk[0].born, uk[0].why], [1, 'John Doe', ['Jon Doh'], '1960', 'Russia']);
+  const un = M.united('<INDIVIDUAL><FIRST_NAME>ERIC</FIRST_NAME><SECOND_NAME>SAMPLE</SECOND_NAME><UN_LIST_TYPE>DRC</UN_LIST_TYPE><NATIONALITY><VALUE>Nowhere</VALUE></NATIONALITY><INDIVIDUAL_DATE_OF_BIRTH><YEAR>1971</YEAR></INDIVIDUAL_DATE_OF_BIRTH></INDIVIDUAL>');
+  assert.deepEqual([un[0].name, un[0].born, un[0].where], ['Eric Sample', '1971', 'Nowhere']);
+  const rows = [...us, ...uk].map((x) => ({ ...x }));
+  assert.equal(L.searchNames(rows, 'Exampel Trading')[0].name, 'Example Trading, Ltd.'); assert.equal(L.searchNames(rows, 'IMO 7406784')[0].name, 'EBANO');
+  assert.equal(L.searchNames(rows, 'OCP Group').length, 0); assert.equal(L.searchNames(rows, 'ab').length, 0);
+});
+
+test('violence, heat, airspace, volcanoes, tenders and the yield curve are read from their own formats', async () => {
+  const M = await import('../scripts/more.mjs'), book = { name: (n) => ({ Mali: 'MLI', Morocco: 'MAR' })[n] ?? null, two: (c) => ({ SD: 'SDN' })[c] };
+  const h = 'id,country,date_start,latitude,longitude,best,low,high,side_a,side_b,type_of_violence,where_coordinates,adm_1,where_prec,source_office';
+  const v = M.readViolence(`${h}\n1,Mali,2026-11-03 00:00:00.000,14.5,-4.1,12,8,20,JNIM,Civilians,3,"Mopti, town",Mopti,1,Reuters;AFP\n2,Western Sahara,2026-11-04 00:00:00.000,27.1,-13.2,0,0,1,A,B,1,Laayoune,,1,X\n`, book);
+  assert.deepEqual([v[0].code, v[0].dead, v[0].place, v[0].by, v[1].code], ['MLI', 12, 'Mopti, town', 'Reuters', 'MAR']);
+  const heat = M.readHeat(`latitude,longitude,a,frp,b,c,d,confidence\n${Array.from({ length: 5 }, () => '10.1,20.1,0,50,0,0,0,nominal').join('\n')}\n10.1,20.1,0,999,0,0,0,low\n`); assert.deepEqual(heat, [[10.1, 20.1, 250, 5]]);
+  const sky = M.readSkies('<tr><td class="x-conflict-zone-until-table-column">31/01/2027</td><td><div class="cz-title">Airspace of Lebanon</div><div class="cz-status cz-status-Active">Active</div><a href="/en/domains/air-operations/czibs/a">v</a></td></tr><tr><td><div class="cz-title">Airspace of Iran</div><div class="cz-status-Withdrawn"></div></td></tr>');
+  assert.deepEqual([sky.length, sky[0].where, sky[0].until], [1, ['LBN'], '2027-01-31']);
+  assert.equal(M.readVolcanoes('<item><title>Etna (Italy) - Report for 1 May-7 May 2026 - New Activity</title><description>&lt;p&gt;Lava.&lt;/p&gt;</description><georss:point>37.7 15.0</georss:point><link>https://x.y</link></item>')[0].lat, 37.7);
+  const c = M.readCurve('Date,"1 Mo","2 Yr","10 Yr"\n12/24/2026,4.35,4.85,5.04\n12/23/2026,4.35,,5.03\n'); assert.deepEqual([c.terms, c.list[0].date, c.list[1].v[1]], [['1 month', '2 years', '10 years'], '2026-12-24', null]);
+  const t = M.euTenders({ notices: [{ 'publication-number': '1-2026', 'notice-title': { eng: 'Morocco – Environmental engineering – Help desk' }, 'place-of-performance-country-lot': ['MAR'], 'publication-date': '2026-12-24+01:00', 'deadline-receipt-tender-date-lot': ['2027-01-25+01:00'], 'contract-nature': ['services'] }] });
+  assert.deepEqual([t[0].title, t[0].code, t[0].ends, t[0].kind], ['Help desk', 'MAR', '2027-01-25', 'Services']);
+  const f = M.readFood([1, 2, 3].map((n) => ({ scenario: 'CS', value: n + 1, country_code: 'SD', projection_start: '2026-10-01', geographic_unit_name: `A${n}` })), book); assert.deepEqual([f[0].phase, f[0].share, f.length], [4, 67, 1]);
+  const whole = M.readFood([{ scenario: 'CS', value: 5, country_code: 'SD', projection_start: '2026-10-01', classification_scale: 'IPC Highest Household' }], book); assert.deepEqual([whole[0].word, whole[0].share], ['famine', null]);
+});
+
+test('who tells a story: one side, and silence at home, only when no similar headline exists', async () => {
+  const A = await import('../core/angles.js'), date = new Date().toISOString(), src = ['R1', 'R2', 'R3'].map((site) => ({ site, from: 'RUS', ok: true, n: 5, topic: 'world', ...(site === 'R1' ? { state: 1 } : {}) }));
+  const story = (from) => ({ title: 'Russia closes grain terminal after storm', where: ['RUS'], topics: [], date, by: from.map((f, i) => ({ site: `${f}${i}`, from: f, title: 'Russia closes grain terminal after storm' })) }), head = (from, title) => ({ from, title, date });
+  const quiet = (s, items) => A.silentAtHome(A.quietOnes([s], items, src)[0]), side = (s, items) => A.oneSided(A.quietOnes([s], items, src)[0]);
+  assert.deepEqual(quiet(story(['USA', 'GBR', 'IND', 'FRA']), [head('RUS', 'Russia wins ice hockey final')]), { home: 'RUS', read: 3 });
+  assert.equal(quiet(story(['USA', 'GBR', 'IND', 'FRA']), [head('RUS', 'Novorossiysk grain terminal halted')]), null);
+  assert.equal(quiet(story(['USA', 'GBR', 'IND', 'RUS']), []), null);
+  assert.ok(side(story(['USA', 'GBR', 'FRA']), [])); assert.ok(!side(story(['USA', 'GBR', 'IND']), [])); assert.ok(!side(story(['USA', 'GBR', 'FRA']), [head('CHN', 'Storm shuts a grain terminal')]));
+  assert.equal(A.told({ by: [{ site: 'R1', from: 'RUS' }, { site: 'U', from: 'USA' }] }, src).state[0], 'R1');
+});
+
+test('the memory keeps the best of each day and finds the count of a week earlier', async () => {
+  const M = await import('../scripts/more.mjs'), day = 864e5, now = Date.parse('2026-12-27T12:00:00Z');
+  const s = (id, n) => ({ id, title: id, nations: 1, topics: [], where: ['MAR'], date: new Date(now).toISOString(), by: Array.from({ length: n }, (_, i) => ({ site: `${i}`, title: id, url: `https://${id}` })) }), w = (x) => x.by.length;
+  let m = M.remember(null, { stories: [s('a', 5), s('b', 2)] }, { countries: [{ code: 'MAR', signs: [1, 2] }] }, now, w); m = M.remember(m, { stories: [s('a', 3), s('c', 4)] }, { countries: [] }, now, w);
+  assert.deepEqual(m.days['2026-12-27'].top.map((t) => [t[0], t[1]]), [['a', 5], ['c', 4], ['b', 2]]);
+  m.days['2026-12-20'] = { top: [], signs: { MAR: 4 } }; assert.deepEqual(M.weekEarlier(m, 'MAR', now), { date: '2026-12-20', n: 4 }); assert.equal(M.weekEarlier({ days: { [new Date(now - day).toISOString().slice(0, 10)]: { signs: {} } } }, 'MAR', now), null);
+});

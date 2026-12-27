@@ -2,6 +2,7 @@
 import { get } from '../core/imagery.js';
 import { groupStories, weight } from '../core/stories.js';
 import { readFeed } from '../core/rss.js';
+import { quietOnes } from '../core/angles.js';
 import { SOURCES } from './sources.mjs';
 
 export async function readNews(old, places) {
@@ -25,7 +26,7 @@ export async function readNews(old, places) {
   if (good < SOURCES.length / 3) throw new Error('too few outlets answered');
   const seen = new Set();
   const unique = items.filter((n) => !seen.has(n.url) && seen.add(n.url));
-  const stories = groupStories(unique, places);
+  const stories = quietOnes(groupStories(unique, places), unique, sources);
   // Keep what matters most and what is newest, within a size a phone can load.
   const keep = new Set([...stories].sort((a, b) => weight(b) - weight(a)).slice(0, 450).concat(stories.slice(0, 250), stories.filter((s) => s.topics.includes('morocco') || s.topics.includes('fertilizer') || s.topics.includes('law') || s.where.includes('MAR'))).map((s) => s.id));
   const texts = new Map(unique.map((n) => [n.url, n.text])); // used by the briefing only, never published

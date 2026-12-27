@@ -8,7 +8,7 @@ export const isFight = (s) => FIGHT.test(fold(`${s.title} ${s.by.map((b) => b.ti
 const HOUR = 36e5, DAY = 864e5;
 const many = (n, one, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 const median = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
-export const KINDS = { fight: 'Fighting', news: 'News', disaster: 'Disaster', advice: 'Travel warning', web: 'Internet', health: 'Outbreak', money: 'Currency', rate: 'Interest rate', law: 'New law', vote: 'Election', space: 'Satellite', ships: 'Ships', price: 'Price' };
+export const KINDS = { fight: 'Fighting', news: 'News', disaster: 'Disaster', advice: 'Travel warning', sky: 'Airspace warning', food: 'Food crisis', web: 'Internet', health: 'Outbreak', money: 'Currency', rate: 'Interest rate', law: 'New law', vote: 'Election', space: 'Satellite', ships: 'Ships', price: 'Price' };
 
 // How often each country is in the news today, kept from day to day to know what is usual for it.
 export function countNews(stories, now = Date.now()) {
@@ -17,7 +17,7 @@ export function countNews(stories, now = Date.now()) {
   return out;
 }
 
-// d: stories, news history, hazards, advice, outages, outbreaks, fx moves, rates, rules, ahead, events with their places.
+// d: stories, news history, hazards, advice, airspace, food phases, outages, outbreaks, fx moves, rates, rules, ahead, events with their places.
 export function countrySigns(d, now = Date.now()) {
   const signs = {}, add = (code, kind, text, more = {}) => { if (countryName(code) && !(signs[code] ??= []).some((x) => x.kind === kind)) signs[code].push({ kind, text, ...more }); };
   const fresh = d.stories.filter((s) => now - new Date(s.date) < 48 * HOUR && !s.topics.includes('sport'));
@@ -42,6 +42,8 @@ export function countrySigns(d, now = Date.now()) {
     if (recent) add(w, 'advice', `Travel warning ${a.moved.up ? 'raised' : 'lowered'} by ${a.moved.by} on ${a.moved.date}`, { url: a.url });
     else if (a.us === 4 && (a.ca === 3 || a.ca == null)) add(w, 'advice', a.ca === 3 ? 'The United States and Canada both say: do not travel' : 'The United States says: do not travel', { url: a.url });
   }
+  for (const x of d.skies ?? []) for (const w of x.where) add(w, 'sky', `European aviation regulator warns airlines about its airspace, in force until ${x.until ?? 'further notice'}`, { url: x.url });
+  for (const f of d.food ?? []) if (f.phase >= 4) add(f.code, 'food', `${f.phase >= 5 ? 'Famine' : 'Emergency'} level hunger in part of the country (FEWS NET, ${f.date})`, { url: 'https://fews.net' });
   for (const o of d.outages ?? []) add(o.code, 'web', `Internet disturbed on ${o.date}, seen by ${o.sources} measuring methods`, { url: o.url });
   for (const o of d.outbreaks ?? []) if (now - new Date(o.date) < 30 * DAY) for (const w of o.where) add(w, 'health', `WHO outbreak notice: ${o.title}`, { url: o.url });
   for (const [w, m] of Object.entries(d.money ?? {})) if (Math.abs(m.pct) >= 3) add(w, 'money', `${m.cur} ${m.pct < 0 ? 'lost' : 'gained'} ${Math.abs(m.pct).toFixed(1)}% against the dollar in ${m.days} days`);

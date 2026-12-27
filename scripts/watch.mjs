@@ -3,7 +3,9 @@ import zlib from 'node:zlib';
 import { get } from '../core/imagery.js';
 import { isoDay } from '../core/geo.js';
 import { COUNTRY, findCountries } from '../core/names.js';
-import { itemsOf, tagOf, clean } from '../core/rss.js';
+import { itemsOf, tagOf } from '../core/rss.js';
+import { MONTHS, unwiki, readDiary, dayPage, pagesUrl } from '../core/diary.js';
+export { readDiary };
 
 const UA = { headers: { 'user-agent': 'Marsad (https://github.com/Apex1s/marsad)' } };
 const text = async (url, ms = 40000) => (await get(url, { ...UA, timeout: ms }, 2)).text();
@@ -82,27 +84,9 @@ export async function crowd(old = []) {
 }
 
 // ---------- Diary of the world: Wikipedia's day pages ----------
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const unwiki = (s) => clean(s.replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '').replace(/<!--[\s\S]*?-->/g, '').replace(/\{\{(?:nowrap|lang\|[a-z]+)\|([^{}]*)\}\}/gi, '$1').replace(/\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/'{2,}/g, ''));
-export function readDiary(wikitext, date) {
-  const out = [], path = []; let cat = '';
-  for (const line of wikitext.replace(/<!--[\s\S]*?-->/g, '').split('\n')) {
-    const head = /^'''(.+?)'''\s*$/.exec(line.trim()) ?? /^;\s*(.+)$/.exec(line.trim());
-    if (head) { cat = unwiki(head[1]); path.length = 0; continue; }
-    const m = /^(\*+)\s*(.+)$/.exec(line); if (!m || !cat) continue;
-    const depth = m[1].length, links = [...m[2].matchAll(/\[(https?:\/\/[^\s\]]+)\s+\(?([^\]]*?)\)?\]/g)];
-    const said = unwiki(m[2].replace(/\[https?:\/\/[^\]]*\]/g, ''));
-    path.length = depth - 1;
-    if (!links.length) { path[depth - 1] = said; continue; }
-    if (said.length < 25) continue;
-    const topic = path.filter(Boolean).at(-1) ?? '';
-    out.push({ date, cat, topic, text: said.slice(0, 420), url: links[0][1], site: unwiki(links[0][2]).replace(/[()]/g, ''), where: findCountries(`${said} ${topic}`).slice(0, 4) });
-  }
-  return out;
-}
 export async function diary() {
-  const names = Array.from({ length: 9 }, (_, i) => new Date(Date.now() - i * DAY)).map((d) => [isoDay(+d), `Portal:Current events/${d.getUTCFullYear()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`]);
-  const d = await json(`https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&formatversion=2&format=json&titles=${encodeURIComponent(names.map(([, n]) => n).join('|'))}`);
+  const names = Array.from({ length: 9 }, (_, i) => isoDay(Date.now() - i * DAY)).map((d) => [d, dayPage(d)]);
+  const d = await json(pagesUrl(names.map(([, n]) => n)));
   const list = names.flatMap(([date, n]) => { const p = d.query.pages.find((x) => x.title === n); return p?.revisions ? readDiary(p.revisions[0].slots.main.content, date) : []; });
   return need(list.filter((x) => !/^sports?$/i.test(x.cat)), 'diary').slice(0, 170);
 }

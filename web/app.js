@@ -5,9 +5,11 @@ import { METHODS, format, judge, loadOptical, loadVessels, compare, opticalReadi
 import { readQuestion } from '../core/ask.js';
 import { writeAnswer, limits, longDate } from '../core/report.js';
 import { $, $$, esc, safeUrl, shortDate, toast, store, download, lineChart } from './ui.js';
-import { CATS, createMap, points, nightShape, satelliteShapes } from './map.js';
+import { CATS, createMap, points, lineOf, nightShape, satelliteShapes } from './map.js';
 import * as sv from './services.js';
 import * as wd from './world.js';
+import * as tl from './tools.js';
+import * as al from './alerts.js';
 import { inMorocco } from './morocco.js';
 import { readFeed } from '../core/rss.js';
 import { joinStories } from '../core/stories.js';
@@ -21,7 +23,7 @@ const S = {
   places: [], state: { trackers: {}, events: [] }, world: {}, news: null, countries: null, brief: null, words: store.get('words', []),
   newsFilter: { q: '', topic: 'all', where: '', lang: 'all', sort: 'top' }, conv: store.get('conv', { n: 100, from: 'EUR', to: 'MAD' }), versus: store.get('versus', ''), briefFr: store.get('briefFr', false), tab: 'today', find: '', only: 'all', open: new Set(['shipping', 'fertilizer']),
   mine: store.get('mine', []), watch: new Set(store.get('watch', [])), questions: store.get('questions', []),
-  lands: store.get('lands', []), worldView: store.get('worldView', 'signs'), seenAt: store.get('seenAt', null),
+  lands: store.get('lands', []), worldView: store.get('worldView', 'signs'), biz: store.get('biz', 'prices'), seenAt: store.get('seenAt', null),
   off: new Set(store.get('off', [])), base: 'mosaic', layers: { names: true }, flat: store.get('flat', false), run: 0, pick: null, group: 'none',
 };
 const all = () => [...S.places, ...S.mine];
@@ -52,7 +54,7 @@ function drawPlaces() {
 function setBase(b) { S.base = b; for (const id of ['mosaic', 'daily', 'night']) show(id, id === b); }
 function setGround() {
   if (!ready) return;
-  map.setProjection({ type: S.flat ? 'mercator' : 'globe' });
+  map.setProjection({ type: S.flat || long ? 'mercator' : 'globe' });
   $('#ground').textContent = S.flat ? 'Globe' : 'Flat';
 }
 function sideSpace() {
@@ -90,6 +92,9 @@ async function loadLive(id) {
   if (id === 'sats') { await (tracker ??= script('web/vendor/satellite.min.js')); const s = satelliteShapes(S.world.orbits); src('sats', s.spots); return src('orbits', s.lines); }
   if (id === 'alerts') return src('alerts', points((S.world.hazards ?? []).map((h) => ({ lon: h.lon, lat: h.lat, title: h.title, level: h.level, kind: h.kind, url: h.url }))));
   if (id === 'newsdots') return src('newsdots', points(sv.newsDots()));
+  if (id === 'volcanoes') return src('volcanoes', points(S.watchData?.volcanoes ?? []));
+  if (id === 'war') { const l = await tl.warDots(); src('war', points(l)); if (S.tab === 'live') render(); return; }
+  if (id === 'heat') { const h = await tl.file('heat'); src('heat', points(h.list.map(([lat, lon, power, n]) => ({ lat, lon, power, n })))); if (S.tab === 'live') render(); return; }
   if (id === 'lanes') return src('lanes', points(laneList().map((l) => ({ lon: l.at[1], lat: l.at[0], label: `${l.name}\n${l.now} ships a day` }))));
   if (loaded[id] && Date.now() - loaded[id] < 6e5) return src(id, points(S[id] ?? []));
   if (id === 'quakes') {
@@ -162,10 +167,10 @@ const VIEWS = {
   },
   news: () => sv.newsView(),
   world: () => wd.worldView(),
-  markets: () => sv.marketsView(),
+  markets: () => tl.business(),
   live() {
     const lanes = laneList();
-    const toggles = [['alerts', 'Disaster alerts, orange and red', S.world.hazards?.length], ['sats', 'Satellites and Space Station', S.world.orbits?.length], ['lanes', 'Ships a day in each strait', lanes.length], ['quakes', 'Earthquakes this week', S.quakes?.length], ['hazards', 'All natural events', S.hazards?.length], ['dark', 'Day and night']];
+    const toggles = [['alerts', 'Disaster alerts, orange and red', S.world.hazards?.length], ['sats', 'Satellites and Space Station', S.world.orbits?.length], ['lanes', 'Ships a day in each strait', lanes.length], ['quakes', 'Earthquakes this week', S.quakes?.length], ['heat', 'Heat seen from space, last day', S.files?.heat?.list.length], ['volcanoes', 'Volcanoes active this week', S.watchData?.volcanoes?.length], ['war', 'Deadly events of the last month counted', S.files?.conflicts?.events.length], ['hazards', 'All natural events', S.hazards?.length], ['dark', 'Day and night']];
     return `<h2>Live Earth</h2><p class="soft small" style="margin:4px 0 8px">Tap anything on the map.</p>
       ${toggles.map(([id, name, n]) => `<label class="row" style="display:flex;gap:10px;cursor:pointer"><input type="checkbox" data-layer="${id}" ${liveOn(id) ? 'checked' : ''}><b>${name}</b><span class="soft num" style="margin-left:auto">${n ?? ''}</span></label>`).join('')}
       ${lanes.length ? `<h3 style="margin:22px 0 4px">Ship passages, seven-day average</h3><table><thead><tr><th>Strait</th><th>A day</th><th>Vs earlier</th></tr></thead><tbody>${lanes.map((l) => { const d = l.past ? ((l.now - l.past) / l.past) * 100 : 0; return `<tr><td>${esc(l.name)}</td><td>${l.now}</td><td class="${d > 15 ? 'up' : d < -15 ? 'down' : ''}">${Math.abs(d) < 0.5 ? '' : d > 0 ? '+' : '−'}${Math.abs(d).toFixed(0)}%</td></tr>`; }).join('')}</tbody></table><p class="soft small" style="margin-top:8px">Source: IMF PortWatch, ship transponder data to ${shortDate(lanes[0].rows.at(-1)[0])}. “Earlier” is the three months before.</p>` : ''}${sv.liveExtras()}`;
@@ -184,7 +189,8 @@ const VIEWS = {
       <div class="chips">${[['none', 'Newest'], ['place', 'By place'], ['measure', 'By measure']].map(([k, l]) => `<button data-by="${k}" aria-pressed="${S.group === k}">${l}</button>`).join('')}</div>` : ''}
       ${by.map(([k, l]) => `${k ? `<h3 style="margin-top:16px">${esc(k)}</h3>` : ''}${l.map((x) => `<button class="row" data-question="${x.id}"><b>${esc(x.headline)}</b><span class="soft when">${shortDate(x.asked)}</span><span class="soft">${esc(x.text)}</span></button>`).join('')}`).join('') || ''}
       ${list.length ? '<div class="btns" style="margin-top:16px"><button class="btn" data-do="forget">Clear all questions</button></div>' : `<p class="empty">${S.questions.length ? 'No question matches.' : 'Comparisons you run are kept here, on this device only.'}</p>`}
-      <h2 class="sec">Take it with you</h2><p class="small">Free feeds that update by themselves:</p><ul class="small"><li><a href="${LIVE}alerts.xml" target="_blank" rel="noopener">Alerts</a>, for any news reader app</li><li><a href="${LIVE}ahead.ics">Elections, central banks and key figures</a>, for your calendar</li><li><a href="${LIVE}launches.ics">Rocket launches</a>, for your calendar</li><li>Open data: <a href="${LIVE}news.json" target="_blank" rel="noopener">news</a>, <a href="${LIVE}state.json" target="_blank" rel="noopener">readings</a>, <a href="${LIVE}world.json" target="_blank" rel="noopener">markets and alerts</a>, <a href="${LIVE}watch.json" target="_blank" rel="noopener">signs, laws and dates</a></li></ul>
+      ${al.view()}
+      <h2 class="sec">Take it with you</h2><p class="small">Free feeds that update by themselves:</p><ul class="small"><li><a href="${LIVE}alerts.xml" target="_blank" rel="noopener">Alerts</a>, for any news reader app</li><li><a href="${LIVE}ahead.ics">Elections, central banks and key figures</a>, for your calendar</li><li><a href="${LIVE}launches.ics">Rocket launches</a>, for your calendar</li><li><a href="${LIVE}feeds/top.xml" target="_blank" rel="noopener">Top stories</a>, and a feed for every country (open its profile) and every topic: ${[['geopolitics', 'geopolitics'], ['trade', 'trade'], ['energy', 'energy'], ['fertilizer', 'fertilizer'], ['shipping', 'shipping'], ['tech', 'tech'], ['law', 'law']].map(([k, l]) => `<a href="${LIVE}feeds/${k}.xml" target="_blank" rel="noopener">${l}</a>`).join(', ')}</li><li><a href="${REPO}/blob/main/docs/DATA.md" target="_blank" rel="noopener">Open data and assistant tools</a>, how to use Marsad from your own programs</li><li>Files: <a href="${LIVE}news.json" target="_blank" rel="noopener">news</a>, <a href="${LIVE}state.json" target="_blank" rel="noopener">readings</a>, <a href="${LIVE}world.json" target="_blank" rel="noopener">markets and alerts</a>, <a href="${LIVE}watch.json" target="_blank" rel="noopener">signs, laws and dates</a></li></ul>
       <p class="soft small">On a phone, use “Add to home screen” to install Marsad like an app.</p>`;
   },
 };
@@ -207,7 +213,7 @@ function render() {
   const body = $('#body'), top = body.scrollTop, focus = document.activeElement?.id;
   body.innerHTML = VIEWS[S.tab]();
   body.scrollTop = top;
-  if (['find', 'findQ', 'findNews', 'findLaw', 'convN'].includes(focus)) { const i = $(`#${focus}`); i?.focus(); try { i?.setSelectionRange(i.value.length, i.value.length); } catch { /* number fields have no selection */ } }
+  if (['find', 'findQ', 'findNews', 'findLaw', 'findTender', 'convN'].includes(focus)) { const i = $(`#${focus}`); i?.focus(); try { i?.setSelectionRange(i.value.length, i.value.length); } catch { /* number fields have no selection */ } }
 }
 function go(tab) {
   const was = S.tab;
@@ -216,16 +222,39 @@ function go(tab) {
   // The words appear first, the map follows.
   setTimeout(() => {
     if (S.tab !== tab) return;
-    showTabMap(); if (!$('#layers').hidden) drawLayers();
+    showTabMap(); mapExtras(); if (!$('#layers').hidden) drawLayers();
   });
 }
 let mapFor = 'today';
 function showTabMap() {
   const was = mapFor, tab = S.tab; if (!ready || was === tab) return; mapFor = tab;
-  if (was === 'live') { setBase(S.back ?? 'mosaic'); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes', 'hazards']) setLayer(l, false); }
-  if (was === 'news' || was === 'world') { setLayer(was === 'news' ? 'newsdots' : 'signs', false); if (tab !== 'news' && tab !== 'world') watched(true); }
+  if (was === 'live') { setBase(S.back ?? 'mosaic'); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes', 'hazards', 'heat', 'volcanoes', 'war']) setLayer(l, false); }
+  if (was === 'news' || was === 'world') { for (const l of was === 'news' ? ['newsdots'] : ['signs', 'war']) setLayer(l, false); if (tab !== 'news' && tab !== 'world') watched(true); }
   if (tab === 'live') { S.back = S.base; setBase('night'); $('#world').click(); for (const l of ['alerts', 'sats', 'lanes', 'dark', 'quakes']) setLayer(l, true); render(); }
-  if (tab === 'news' || tab === 'world') { setLayer(tab === 'news' ? 'newsdots' : 'signs', true); watched(false); if (map.getZoom() > 2.6 && $('#sheet').hidden) $('#world').click(); }
+  if (tab === 'news' || tab === 'world') { if (tab === 'news') setLayer('newsdots', true); watched(false); if (map.getZoom() > 2.6 && $('#sheet').hidden) $('#world').click(); }
+}
+
+// What the map adds for the view that is open: signs or deadly events on World, the voyage on Sea routes.
+let voyage = '', long = false;
+function mapExtras() {
+  if (!ready || mapFor !== S.tab) return;
+  const war = S.worldView === 'war';
+  if (S.tab === 'world') { if (liveOn('signs') === war) setLayer('signs', !war); if (liveOn('war') !== war) setLayer('war', war); }
+  drawRoute();
+}
+function drawRoute() {
+  if (!ready) return;
+  const on = S.tab === 'markets' && tl.bizView() === 'routes' && S.sea, r = on ? tl.routeLines() : null, key = r ? JSON.stringify([r.stops, r.now?.length, r.before?.length]) : '';
+  if (key === voyage) return; voyage = key;
+  src('route', lineOf(r?.now)); src('before', lineOf(r?.before)); src('stops', points(r?.stops ?? []));
+  if (S.tab === 'markets') watched(!r);
+  if (!r && long) { long = false; setGround(); }
+  const l = r && [...(r.now ?? []), ...(r.before ?? [])]; if (!l?.length) return;
+  const xs = l.map((p) => p[0]), ys = l.map((p) => p[1]), w = Math.min(...xs), e = Math.max(...xs), s = Math.min(...ys), n = Math.max(...ys), pad = sideSpace(), W = innerWidth - pad.left - pad.right, H = innerHeight - pad.top - pad.bottom;
+  const zoom = Math.min(Math.log2((W * 0.8 * 360) / (512 * Math.max(4, e - w))), Math.log2((H * 0.62 * 360) / (512 * Math.max(3, (n - s) * 1.25))));
+  // Half the globe is always hidden, so a voyage around the world is drawn on a flat map.
+  long = e - w > 125 || n - s > 125; setGround();
+  map.flyTo({ center: [(w + e) / 2, Math.max(-50, Math.min(55, (s + n) / 2))], zoom: Math.max(0.6, Math.min(6, zoom)), padding: pad, duration: 900 });
 }
 
 // On News and World the map shows countries instead of the watched places.
@@ -237,7 +266,7 @@ function drawLayers() {
   $('#layers').innerHTML = `<fieldset><legend>Base image</legend>${[['mosaic', 'Cloud-free mosaic'], ['daily', `Yesterday’s Earth, ${shortDate(Date.now() - 864e5)}`], ['night', 'City lights']].map(([k, l]) => `<label><input type="radio" name="base" value="${k}" ${S.base === k ? 'checked' : ''}>${l}</label>`).join('')}
     <label><input type="checkbox" data-layer="names" ${S.layers.names ? 'checked' : ''}>Place names and borders</label></fieldset>
     <fieldset><legend>Places</legend>${Object.keys(CATS).filter(count).map((c) => `<label><input type="checkbox" data-cat="${c}" ${S.off.has(c) ? '' : 'checked'}><i class="dot" style="--c:${c === 'mine' ? 'var(--ink)' : CATS[c][1]}"></i>${CATS[c][0]}<span class="soft num">${count(c)}</span></label>`).join('')}</fieldset>
-    <fieldset style="margin:0"><legend>Live</legend>${[['newsdots', 'News by country'], ['signs', 'Signs by country'], ['alerts', 'Disaster alerts'], ['sats', 'Satellites'], ['lanes', 'Ships a day'], ['quakes', 'Earthquakes'], ['hazards', 'All natural events'], ['dark', 'Day and night']].map(([k, l]) => `<label><input type="checkbox" data-layer="${k}" ${liveOn(k) ? 'checked' : ''}>${l}</label>`).join('')}</fieldset>`;
+    <fieldset style="margin:0"><legend>Live</legend>${[['newsdots', 'News by country'], ['signs', 'Signs by country'], ['alerts', 'Disaster alerts'], ['sats', 'Satellites'], ['lanes', 'Ships a day'], ['quakes', 'Earthquakes'], ['heat', 'Heat seen from space'], ['volcanoes', 'Volcanoes'], ['war', 'Deadly events'], ['hazards', 'All natural events'], ['dark', 'Day and night']].map(([k, l]) => `<label><input type="checkbox" data-layer="${k}" ${liveOn(k) ? 'checked' : ''}>${l}</label>`).join('')}</fieldset>`;
 }
 
 // ---------- Right sheet ----------
@@ -532,7 +561,7 @@ function helpDialog() {
     <ul>${Object.entries(METHODS).map(([k, m]) => `<li><b>${m.label}</b>: ${m.says[0].toLowerCase()}${m.says.slice(1)}. ${esc(limits(k))}</li>`).join('')}</ul>
     <p>A reading is marked unusual when it is far from that place’s own recent past. It never says why. This is not financial advice.</p>
     <h3>Shortcuts</h3><p><kbd>/</kbd> search &nbsp; <kbd>A</kbd> assistant &nbsp; <kbd>N</kbd> news &nbsp; <kbd>E</kbd> world &nbsp; <kbd>W</kbd> what is here &nbsp; <kbd>L</kbd> layers &nbsp; <kbd>G</kbd> globe or flat &nbsp; <kbd>T</kbd> light or dark &nbsp; <kbd>0</kbd> whole Earth &nbsp; <kbd>Esc</kbd> close</p>
-    <p>Free data from the US Federal Register, EUR-Lex, legislation.gov.uk, UN, WHO, UNHCR, BIS, CEPII and OEC, IODA, Manifold, Nager.Date, Wikipedia, US and Canadian travel advice, Caldara and Iacoviello, Copernicus, Microsoft Planetary Computer, NASA, NOAA, USGS, GDACS, IMF, World Bank, US EIA, FRED, PortWatch, Open-Meteo, Wikipedia, The Space Devs, CoinGecko, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
+    <p>Free data from the Uppsala Conflict Data Program, FEWS NET, EASA, NASA FIRMS, the Smithsonian, GeoCables, US Treasury, the sanctions lists of the US, EU, UK and UN, World Bank, TED and UNDP tenders, US Federal Register, EUR-Lex, legislation.gov.uk, UN, WHO, UNHCR, BIS, CEPII and OEC, IODA, Manifold, Nager.Date, Wikipedia, US and Canadian travel advice, Caldara and Iacoviello, Copernicus, Microsoft Planetary Computer, NASA, NOAA, USGS, GDACS, IMF, World Bank, US EIA, FRED, PortWatch, Open-Meteo, Wikipedia, The Space Devs, CoinGecko, CelesTrak, ESA WorldCover, EOX and OpenStreetMap. <a href="${REPO}" target="_blank" rel="noopener">Source code</a>, MIT licence.</p>
     <button class="btn main" data-do="shut">Close</button>`;
   d.showModal(); d.scrollTop = 0; d.focus({ preventScroll: true });
 }
@@ -547,6 +576,8 @@ const DO = {
   spotCompare() { const o = S.spot; drawPlan({ text: `Compare ${o.name}`, method: 'change', before: addDays(today(), -365), after: today(), options: [o], search: '' }); }, spotKeep() { addDialog({ ...S.spot }); },
   fresh() { $('#fresh').hidden = true; S.newsFilter = { ...S.newsFilter, q: '', topic: 'all', where: '', sort: 'new' }; go('news'); render(); },
   film() { film ? stopFilm() : playFilm(); },
+  routeSwap() { [S.route.from, S.route.to] = [S.route.to, S.route.from]; tl.keepRoute(); render(); drawRoute(); }, moreTenders() { S.tender.n += 40; render(); }, moreWar() { S.moreWar = !S.moreWar; render(); }, lastDays() { S.diaryDay = null; render(); },
+  alertsOn: () => al.turnOn(), alertsOff: () => al.turnOff(),
   close: closeSheet, shut: () => $('#dialog').close(), add: () => addDialog(), refresh: () => refreshMine(true), replan: () => drawPlan(S.plan), save: saveReport,
   forget() { if (confirm('Clear all your saved questions?')) { S.questions = []; store.set('questions', []); render(); } },
   'ask-place'() { const p = S.current; drawPlan({ text: `Compare ${p.name}`, method: p.method, before: addDays(today(), -365), after: today(), options: [p], search: '' }); },
@@ -588,7 +619,13 @@ document.addEventListener('click', (e) => {
   else if (d.view) { $$('.seg button').forEach((x) => x.setAttribute('aria-pressed', x === b)); d.view === 'play' ? drawFilm() : showReading(historyOf(S.current).length - 1); }
   else if (d.back) { const f = $('#plan'); f.before.value = addDays(f.after.value || today(), -d.back); }
   else if (d.hint) { $('#q').value = d.hint; hideHints(); $('#q').value = ''; chat.say(d.hint); }
-  else if (d.viewWorld) { S.worldView = d.viewWorld; store.set('worldView', S.worldView); if (S.tab !== 'world') go('world'); else { $('#body').scrollTop = 0; render(); } }
+  else if (d.viewWorld) { S.worldView = d.viewWorld; store.set('worldView', S.worldView); if (S.tab !== 'world') go('world'); else { $('#body').scrollTop = 0; render(); mapExtras(); } }
+  else if (d.biz) { S.biz = d.biz; store.set('biz', d.biz); $('#body').scrollTop = 0; render(); mapExtras(); }
+  else if (d.shut) { const r = S.route; r.closed = r.closed.includes(d.shut) ? r.closed.filter((x) => x !== d.shut) : [...r.closed, d.shut]; tl.keepRoute(); render(); drawRoute(); }
+  else if (d.copy) tl.copyLink(d.copy);
+  else if (d.tenders) { S.tender = { q: '', where: d.tenders, kind: '', n: 25 }; S.biz = 'tenders'; if (innerWidth <= 860) closeSheet(); go('markets'); }
+  else if (d.route) { if (innerWidth <= 860) closeSheet(); tl.openRoute(d.route); }
+  else if (d.check) { S.check = { q: d.check, done: d.check }; S.biz = 'check'; if (innerWidth <= 860) closeSheet(); go('markets'); }
   else if (d.lawOn != null) { S.law = { tag: 'all', by: 'all', q: '', on: d.lawOn }; S.worldView = 'law'; S.moreLaw = 25; if (innerWidth <= 860) closeSheet(); if (S.tab !== 'world') go('world'); else { $('#body').scrollTop = 0; render(); } }
   else if (d.themeLaw) { S.law.tag = d.themeLaw; S.moreLaw = 25; render(); }
   else if (d.ahead) { S.aheadKind = d.ahead; S.moreAhead = 40; render(); }
@@ -617,6 +654,8 @@ document.addEventListener('input', (e) => {
   if (t.id === 'q') drawHints();
   if (t.id === 'frame') { stopFilm(); frameTo(+t.value); }
   if (t.id === 'findLaw') { S.law.q = t.value; S.moreLaw = 25; render(); }
+  if (t.id === 'findTender') { S.tender.q = t.value; S.tender.n = 25; render(); }
+  if (t.id === 'rFrom' || t.id === 'rTo') tl.fillPorts(t.value);
   if (t.id === 'findNews') { S.newsFilter.q = t.value; S.newsMore = 30; render(); }
   if (t.id === 'convN') { S.conv.n = Math.max(0, +t.value || 0); store.set('conv', S.conv); const x = sv.rate(S.conv.from, S.conv.to); $('#convOut').textContent = `${sv.num(S.conv.n * x, 2)} ${S.conv.to}`; }
   if (t.id === 'findQ') { S.findQ = t.value; render(); }
@@ -626,6 +665,10 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'base') setBase(t.value);
+  if (t.id === 'rFrom' || t.id === 'rTo') { const p = tl.findPort(t.value); S.route[t.id === 'rFrom' ? 'from' : 'to'] = p?.label ?? t.value; tl.keepRoute(); render(); drawRoute(); }
+  if (t.id === 'rShip') { S.route.ship = t.value; tl.keepRoute(); render(); drawRoute(); }
+  if (t.id === 'tWhere' || t.id === 'tKind') { S.tender[t.id === 'tWhere' ? 'where' : 'kind'] = t.value; S.tender.n = 25; render(); }
+  if (t.id === 'diaryDay') { const ok = t.value >= '2010-01-01' && t.value <= today(); S.diaryDay = ok ? t.value : null; if (t.value && !ok) toast('Choose a day between 2010 and today'); render(); }
   if (t.id === 'newsWhere') { S.newsFilter.where = t.value; render(); }
   if (t.id === 'newsSort') { S.newsFilter.sort = t.value; render(); }
   if (t.id === 'lawBy') { S.law.by = t.value; S.moreLaw = 25; render(); }
@@ -640,6 +683,7 @@ document.addEventListener('change', (e) => {
 document.addEventListener('submit', (e) => {
   e.preventDefault();
   if (e.target.id === 'ask') { const on = $('#hints [aria-selected=true]'); if (on) $('#q').value = on.dataset.hint; hideHints(); const text = $('#q').value; $('#q').value = ''; if (text.trim()) chat.say(text); else chat.open(); }
+  if (e.target.id === 'checkForm') { const q = $('#checkName').value.trim(); if (q.replace(/\W/g, '').length < 3 && !/[^\x00-\x7f]{2}/.test(q)) return toast('Write at least three letters'); S.check = { q, done: q }; render(); }
   if (e.target.id === 'follow') { const text = $('#fq').value; $('#fq').value = ''; chat.say(text); }
   if (e.target.id === 'wordForm') { const w = $('#word').value.trim(); if (w && !S.words.some((x) => x.toLowerCase() === w.toLowerCase())) { S.words = [...S.words, w].slice(-20); store.set('words', S.words); render(); const n = sv.byWord(w).length; toast(n ? `${n === 6 ? 'Several' : n} ${n === 1 ? 'story matches' : 'stories match'} now` : 'Following. No story matches yet.'); } }
   if (e.target.id === 'plan') (document.activeElement?.name === 'other' && $('#plan').other.value ? DO.find() : runPlan());
@@ -671,6 +715,8 @@ $('#q').addEventListener('keydown', (e) => {
 });
 $('#theme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'light' ? 'dark' : 'light'; store.set('theme', r.dataset.theme); };
 $('#sheet').addEventListener('toggle', (e) => {
+  const part = e.target.dataset?.part;
+  if (part && e.target.open && !e.target.dataset.done) { const x = e.target; x.dataset.done = 1; tl.PARTS[part](x.dataset.of).then((h) => { $('div', x).innerHTML = h; }).catch(() => { $('div', x).innerHTML = '<p class="soft">This source is not answering right now.</p>'; delete x.dataset.done; }); }
   const d = e.target, code = d.dataset?.trade ?? d.dataset?.ports;
   if (code && d.open && !d.dataset.done) {
     d.dataset.done = 1;
@@ -697,7 +743,7 @@ document.addEventListener('keydown', (e) => {
 function mapEvents() {
 map.on('click', async (e) => {
   if (S.pick) { const done = S.pick; S.pick = null; map.getCanvas().style.cursor = ''; return done(e.lngLat.wrap()); }
-  const f = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['places', 'clusters', 'newsdots', 'signs', 'alerts', 'quakes', 'hazards', 'lanes', 'sats'] })[0];
+  const f = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['places', 'clusters', 'newsdots', 'signs', 'alerts', 'volcanoes', 'quakes', 'hazards', 'lanes', 'sats', 'war', 'heat'] })[0];
   if (!f) return;
   if (f.layer.id === 'newsdots' || f.layer.id === 'signs') return sv.openCountry(f.properties.code);
   if (f.layer.id === 'alerts') return bubble(f.geometry.coordinates, `<b>${esc(f.properties.title)}</b><br>${esc(f.properties.level)} alert. <a href="${safeUrl(f.properties.url)}" target="_blank" rel="noopener">GDACS</a>`);
@@ -706,6 +752,9 @@ map.on('click', async (e) => {
   if (f.layer.id === 'clusters') map.easeTo({ center: at, zoom: (await map.getSource('places').getClusterExpansionZoom(p.cluster_id)) + 0.3 });
   if (f.layer.id === 'quakes') bubble(at, `<b>Magnitude ${(+p.mag).toFixed(1)}</b><br>${esc(p.place)}<br>${shortDate(+p.time)}. <a href="${safeUrl(p.url)}" target="_blank" rel="noopener">USGS</a>`);
   if (f.layer.id === 'hazards') bubble(at, `<b>${esc(p.title)}</b><br>${esc(p.kind)}, ${shortDate(p.time)}. <a href="${safeUrl(p.url)}" target="_blank" rel="noopener">Source</a>`);
+  if (f.layer.id === 'war') bubble(at, tl.warText(p));
+  if (f.layer.id === 'volcanoes') bubble(at, `<b>${esc(p.name)}</b>, ${esc(p.country)}<br>${esc(p.text)}… <a href="${safeUrl(p.url)}" target="_blank" rel="noopener">Smithsonian and USGS</a>`);
+  if (f.layer.id === 'heat') bubble(at, `<b>${p.n} hot points in the last day</b><br>${sv.num(+p.power, 0)} megawatts in a square of about 40 km. A wildfire, burning fields, gas flares or a volcano look the same from here. <a href="https://firms.modaps.eosdis.nasa.gov" target="_blank" rel="noopener">NASA FIRMS</a>`);
   if (f.layer.id === 'lanes') bubble(at, `<b>${esc(p.label)}</b><br>Seven-day average, IMF PortWatch`);
   if (f.layer.id === 'sats') bubble(at, `<b>${esc(p.name)}</b><br>${/Sentinel-1/.test(p.name) ? 'Radar satellite. Marsad counts ships with it.' : /Sentinel-2/.test(p.name) ? 'Colour imaging satellite. Marsad measures ground change with it.'   : /Space Station/.test(p.name) ? 'The International Space Station, with its crew.' : 'NASA and USGS imaging satellite.'}`);
 });
@@ -721,14 +770,14 @@ map.on('mousemove', 'places', (e) => {
 });
 map.on('mouseleave', 'places', () => { hover?.box.remove(); hover = null; });
 map.on('contextmenu', (e) => { e.preventDefault(); const at = e.lngLat.wrap(); sv.openSpot({ lat: at.lat, lon: at.lng }); });
-for (const l of ['places', 'clusters', 'newsdots', 'signs', 'alerts', 'quakes', 'hazards', 'lanes', 'sats']) {
+for (const l of ['places', 'clusters', 'newsdots', 'signs', 'alerts', 'quakes', 'hazards', 'lanes', 'sats', 'war', 'volcanoes', 'heat']) {
   map.on('mouseenter', l, () => { if (!S.pick) map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', l, () => { if (!S.pick) map.getCanvas().style.cursor = ''; });
 }
 }
 
 // ---------- Shared with the other modules, and refreshing ----------
-const ctx = { live: LIVE, newest, S, all, placeById, statusOf, json, openSheet, toast, frame, geocode, lanes: laneList, satellite: ask, loadLive, zoom: () => map?.getZoom() ?? 3, flyTo: (at, z) => flyTo(at, z) };
+const ctx = { live: LIVE, render: () => render(), go: (t) => go(t), drawRoute,  newest, S, all, placeById, statusOf, json, openSheet, toast, frame, geocode, lanes: laneList, satellite: ask, loadLive, zoom: () => map?.getZoom() ?? 3, flyTo: (at, z) => flyTo(at, z) };
 const FILES = { state: (x) => x.asof ?? '', news: (x) => x.asof ?? '', world: (x) => x.asof?.hazards ?? '', brief: (x) => x.asof ?? '', watch: (x) => x.asof?.all ?? '', countries: (x) => x.asof ?? '' };
 const KEY = { watch: 'watchData' };
 function take(name, x) {
@@ -786,11 +835,11 @@ async function refresh() {
   liveNews(offer);
   for (const l of ['alerts', 'lanes', 'newsdots', 'signs']) if (liveOn(l)) loadLive(l);
 }
-setInterval(() => { clock(); refresh(); }, 6e4);
+setInterval(() => { clock(); refresh(); al.tick(); }, 6e4);
 document.addEventListener('visibilitychange', refresh);
 
 // ---------- Start ----------
-chat.connect(ctx); sv.connect(ctx); wd.connect(ctx);
+chat.connect(ctx); sv.connect(ctx); wd.connect(ctx); tl.connect(ctx); al.connect(ctx);
 // The page itself carries the top of the news, so there is something to read before anything else loads.
 try { const b = JSON.parse($('#boot')?.textContent || 'null'); if (b) { take('news', { ...b.news, partial: true }); take('brief', b.brief); if (b.watch) take('watch', { ...b.watch, partial: true }); } } catch { /* the files follow */ }
 render(); clock();
@@ -803,12 +852,21 @@ const landed = (n, fresh = true) => { if (fresh) S.landed.add(n); cancelAnimatio
 const kept = loadKept((n) => landed(n, false));
 json('data/trackers.json').then((l) => { S.places = l; landed('places'); drawPlaces(); drawLayers(); hash(); }, () => toast('The list of places could not be loaded. Reload the page.'));
 const files = loadData(landed);
-function hash() { const id = new URLSearchParams(location.hash.slice(1)).get('place'); if (id && !S.current) files.then(() => openPlace(id)); }
+// Links to one place, story, country, voyage or tab.
+function hash() {
+  const h = new URLSearchParams(location.hash.slice(1)), id = h.get('place'), tab = h.get('tab');
+  if (id && S.current?.id !== id) files.then(() => openPlace(id));
+  if (h.get('country')) files.then(() => sv.openCountry(h.get('country')));
+  if (h.get('story')) files.then(() => sv.openStory(h.get('story')));
+  if (h.get('route')) tl.openRoute(h.get('route'));
+  if (tab && VIEWS[tab]) go(tab);
+}
+addEventListener('hashchange', hash);
 async function startMap() {
   try { await script('web/vendor/maplibre-gl.js'); await document.fonts.load('14px Archivo').catch(() => {}); map = createMap(); } catch { return noMap(); }
   mapEvents();
   await new Promise((ok) => map.once('style.load', ok));
-  ready = true; map.setPadding(sideSpace()); setGround(); drawPlaces(); showTabMap();
+  ready = true; map.setPadding(sideSpace()); setGround(); drawPlaces(); showTabMap(); mapExtras();
   if (S.current) { frame(S.current); flyTo(S.current); }
   for (const [k, on] of Object.entries(S.layers)) if (on) setLayer(k, true);
 }

@@ -10,6 +10,8 @@ import { writeLines, briefing } from './write.mjs';
 import { publish } from './publish.mjs';
 import * as world from './world.mjs';
 import * as watch from './watch.mjs';
+import * as more from './more.mjs';
+import { weight } from '../core/stories.js';
 import { countNews, countrySigns, laneSigns } from '../core/signals.js';
 import { makePictures } from './pics.mjs';
 import { format } from '../core/measure.js';
@@ -141,7 +143,22 @@ await look('diary', 0.9, watch.diary);
 await look('rules', 2.5, watch.rules);
 await look('rates', 11, (old) => watch.rates(old, book));
 await look('ahead', 11, (old) => watch.ahead(old, book, seen.rules ?? []));
+await look('skies', 11, more.skies);
+await look('volcanoes', 11, more.volcanoes);
+await look('cables', 0.9, more.cables);
+await look('food', 70, (old) => more.food(old, book));
+await look('curve', 5, more.curve);
 await guard('risk', 11, watch.risk);
+// Larger lists live in their own files and are read only when someone opens them.
+const own = async (name, hours, job) => {
+  const f = path.join(out, `${name}.json`), old = await readJson(f, null);
+  if (old && (Date.now() - new Date(old.asof)) / 36e5 < hours) return;
+  try { await save(`${name}.json`, { asof: now(), ...(await job(old)) }); console.log(`${name}: ok`); } catch (e) { console.log(`${name}: kept old copy, ${e.message}`); }
+};
+await own('conflicts', 22, (old) => more.violence(old, book));
+await own('sanctions', 22, more.sanctions);
+await own('tenders', 5, async (old) => ({ list: await more.tenders(old?.list, book) }));
+await own('heat', 2.5, async () => ({ list: await more.heat() }));
 const tradeFile = path.join(out, 'trade.json'), trade = await readJson(tradeFile, null);
 if (trade?.v !== 2 || Date.now() - new Date(trade.asof) > 30 * 864e5) try { await save('trade.json', await watch.trade()); console.log('trade: ok'); } catch (e) { console.log(`trade: ${e.message}`); }
 
@@ -160,12 +177,14 @@ await save('pulse.json', past);
 if (news) {
   const places = (state.events ?? []).filter((e) => Date.now() - new Date(e.date) < 14 * 864e5).map((e) => { const p = trackers.find((t) => t.id === e.id); return p && { id: p.id, name: p.name, country: p.country, cat: p.cat, method: p.method, text: `${METHODS[p.method].label.toLowerCase()} ${format(p.method, e.value)}, usually ${format(p.method, e.typical)}` }; }).filter(Boolean);
   const all = { ...seen, stories: news.stories, newsDays, hazards: data.hazards, transits: data.transits, markets: data.markets, money, places };
-  seen.signs = { countries: countrySigns(all).slice(0, 40), lanes: laneSigns(all) };
+  const memory = await readJson(path.join(out, 'history.json'), null);
+  seen.signs = { countries: countrySigns(all).slice(0, 40).map((c) => { const was = more.weekEarlier(memory, c.code); return was ? { ...c, was } : c; }), lanes: laneSigns(all) };
+  await save('history.json', more.remember(memory, news, seen.signs, Date.now(), weight));
   console.log(`signs: ${seen.signs.countries.length} countries, ${seen.signs.lanes.length} passages`);
 }
 seen.asof = { ...seen.asof, all: now() };
 await save('watch.json', seen);
 if (data.risk) data.markets = [...(data.markets ?? []).filter((m) => m.id !== 'gpr'), data.risk];
 await save('world.json', data);
-await publish({ out, trackers, state, data, watch: seen });
+await publish({ out, trackers, state, data, watch: seen, news });
 console.log('Done');

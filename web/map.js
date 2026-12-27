@@ -28,7 +28,7 @@ export function createMap() {
         daily: raster(dailyTiles(isoDay(Date.now() - 864e5)), 9, 'NASA GIBS, NOAA-20 VIIRS'),
         night: raster(`${GIBS}/VIIRS_CityLights_2012/default/2012-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpg`, 8, 'NASA Earth at Night'),
         names: raster('names://tiles.maps.eox.at/wmts/1.0.0/overlay_bright_3857/default/g/{z}/{y}/{x}.png', 14, '© OpenStreetMap contributors, overlay by EOX, Morocco’s outline from Natural Earth'),
-        dark: geo(), orbits: geo(), sats: geo(), quakes: geo(), hazards: geo(), alerts: geo(), newsdots: geo(), signs: geo(), lanes: geo(), frame: geo(),
+        dark: geo(), orbits: geo(), sats: geo(), quakes: geo(), hazards: geo(), alerts: geo(), newsdots: geo(), signs: geo(), lanes: geo(), frame: geo(), heat: geo(), volcanoes: geo(), war: geo(), route: geo(), before: geo(), stops: geo(),
         places: geo({ cluster: true, clusterRadius: 34, clusterMaxZoom: 7 }),
       },
       layers: [
@@ -40,6 +40,13 @@ export function createMap() {
         { id: 'dark', type: 'fill', source: 'dark', layout: { visibility: 'none' }, paint: { 'fill-color': '#03020f', 'fill-opacity': 0.5 } },
         { id: 'frame', type: 'line', source: 'frame', paint: { 'line-color': '#fff', 'line-width': 2 } },
         { id: 'orbits', type: 'line', source: 'orbits', layout: { visibility: 'none' }, paint: { 'line-color': '#9be8c7', 'line-opacity': 0.55, 'line-width': 1.2 } },
+        { id: 'heat', type: 'circle', source: 'heat', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'power']], 2, 1.6, 70, 9], 'circle-color': '#ff7a3c', 'circle-opacity': 0.62, 'circle-blur': 0.25 } },
+        { id: 'war', type: 'circle', source: 'war', layout: { visibility: 'none', 'circle-sort-key': ['get', 'dead'] }, paint: { 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'dead']], 0, 2.6, 3, 6, 15, 20], 'circle-color': '#f0605a', 'circle-opacity': 0.5, 'circle-stroke-color': '#ffd0cb', 'circle-stroke-width': 0.8 } },
+        { id: 'before', type: 'line', source: 'before', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#c3cad8', 'line-width': 2, 'line-dasharray': [1.5, 2], 'line-opacity': 0.85 } },
+        { id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#a99cff', 'line-width': 3.4 } },
+        { id: 'stops', type: 'circle', source: 'stops', paint: { 'circle-radius': 6, 'circle-color': '#fff', 'circle-stroke-color': '#6557d8', 'circle-stroke-width': 3 } },
+        { id: 'stop-names', type: 'symbol', source: 'stops', layout: { 'text-field': ['get', 'name'], ...text(14) }, paint: halo },
+        { id: 'volcanoes', type: 'circle', source: 'volcanoes', layout: { visibility: 'none' }, paint: { 'circle-radius': 6, 'circle-color': '#d3463a', 'circle-stroke-color': '#ffe1a8', 'circle-stroke-width': 2 } },
         { id: 'hazards', type: 'circle', source: 'hazards', layout: { visibility: 'none' }, paint: { 'circle-radius': 6, 'circle-color': '#ff5c39', 'circle-stroke-color': '#fff', 'circle-stroke-width': 1 } },
         { id: 'quakes', type: 'circle', source: 'quakes', layout: { visibility: 'none' }, paint: { 'circle-radius': ['interpolate', ['exponential', 1.8], ['get', 'mag'], 4, 4, 8, 24], 'circle-color': '#ffd23f', 'circle-opacity': 0.25, 'circle-stroke-color': '#ffd23f', 'circle-stroke-width': 1.5 } },
         { id: 'alerts', type: 'circle', source: 'alerts', layout: { visibility: 'none' }, paint: { 'circle-radius': ['match', ['get', 'level'], 'Red', 11, 7], 'circle-color': ['match', ['get', 'level'], 'Red', '#ff4d4d', '#ffa53a'], 'circle-opacity': 0.75, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 } },
@@ -64,6 +71,7 @@ export function createMap() {
   for (const e of ['load', 'idle']) map.once(e, () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'));
   return map;
 }
+export const lineOf = (l) => ({ type: 'FeatureCollection', features: l ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l } }] : [] });
 export const points = (list) => ({ type: 'FeatureCollection', features: list.map(({ lon, lat, ...properties }) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties })) });
 
 // The half of the Earth where the sun is below the horizon.

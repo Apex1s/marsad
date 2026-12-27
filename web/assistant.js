@@ -3,6 +3,9 @@
 import { $, esc, safeUrl, shortDate } from './ui.js';
 import * as sv from './services.js';
 import * as wd from './world.js';
+import * as tl from './tools.js';
+import { nautical, sailing, PASSAGES } from '../core/route.js';
+import { readLists, searchNames } from '../core/lists.js';
 import { plain, readQuestion, matchPlaces } from '../core/ask.js';
 import { searchStories, weight } from '../core/stories.js';
 import { findCountries } from '../core/names.js';
@@ -63,6 +66,44 @@ async function reply(text) {
       kind: 'weather', text: n ? L(`${at.name}: ${Math.round(n.temperature_2m)} °C and ${sv.sky(n.weather_code)}. Tomorrow ${Math.round(d.temperature_2m_min[1])} to ${Math.round(d.temperature_2m_max[1])} °C, ${d.precipitation_sum[1] ? `${nf(d.precipitation_sum[1], 1)} mm of rain` : 'no rain'}.`, `${at.name} : ${Math.round(n.temperature_2m)} °C, ${sv.sky(n.weather_code, true)}. Demain ${Math.round(d.temperature_2m_min[1])} à ${Math.round(d.temperature_2m_max[1])} °C, ${d.precipitation_sum[1] ? `${nf(d.precipitation_sum[1], 1)} mm de pluie` : 'sans pluie'}.`) : L('The weather service is not answering right now.', 'Le service météo ne répond pas pour l’instant.'),
       html: n ? sv.weatherHtml(w, true) : '', sources: [],
     };
+  }
+  // A voyage by sea, with a passage closed if asked
+  if ((m = /\b(?:from|de|depuis|between|entre)\s+(.+?)\s+(?:to|and|a|vers|et|jusqu a)\s+(.+?)(?:\s+(?:if|when|with|without|si|avec|sans|by sea|by ship|par mer|en bateau)\b.*)?\s*$/.exec(q.replace(/[?!.]/g, '').trim())) && /\b(route|sail\w*|voyage|shipping time|distance|by sea|by ship|how (long|far)|nautical|trajet|navigation|par mer|en bateau|combien de (jours|temps))\b/.test(q)) {
+    try {
+      await tl.ready();
+      const shut = /\b(clos\w*|shut|without|avoid\w*|block\w*|ferm\w*|sans|bloqu\w*|evit\w*)\b/.test(q) ? [['suez', /suez/], ['babalmandab', /mandeb|red sea|mer rouge/], ['ormuz', /hormuz|ormuz/], ['panama', /panama/], ['malacca', /malacca/], ['gibraltar', /gibraltar/], ['bosporus', /bospor\w*/]].filter(([, re]) => re.test(q)).map(([k]) => k) : [];
+      // “combien de jours de Safi à Santos”: the port is what follows the last “de”.
+      const start = [m[1], m[1].replace(/^.*\b(?:de|from|depuis)\s+/, '')].find((x) => tl.findPort(x)) ?? m[1], x = tl.measure(start, m[2], shut, 'bulk');
+      if (x.a && x.b) {
+        const go = `<div class="btns"><button class="btn main" data-route="${esc([x.a.label, x.b.label, 'bulk', shut.join('.')].join('~'))}">${L('See it on the map', 'Voir sur la carte')}</button></div>`, names = shut.map((p) => PASSAGES[p]).join(L(' and ', ' et '));
+        if (!x.now) return { text: L(`With ${names} closed there is no way by sea from ${x.a.name} to ${x.b.name}.`, `Avec ${names} fermé, il n’y a pas de voie maritime de ${x.a.name} à ${x.b.name}.`), html: go, sources: [] };
+        const n = (v) => nf(v, v < 10 ? 1 : 0), d = sailing(x.now.km, 12.5), more = d - sailing(x.open.km, 12.5), by = x.now.via.filter((p) => PASSAGES[p]).map((p) => PASSAGES[p]).join(', ');
+        return { text: L(`${x.a.name} to ${x.b.name}: ${n(nautical(x.now.km))} nautical miles, about ${n(d)} days for a bulk carrier at 12.5 knots${by ? `, by ${by}` : ''}.${shut.length ? (more > 0.1 ? ` That is ${n(more)} days longer than with ${names} open.` : ` ${names} being closed changes nothing.`) : ''}`, `${x.a.name} à ${x.b.name} : ${n(nautical(x.now.km))} milles nautiques, environ ${n(d)} jours pour un vraquier à 12,5 nœuds${by ? `, par ${by}` : ''}.${shut.length ? (more > 0.1 ? ` C’est ${n(more)} jours de plus qu’avec ${names} ouvert.` : ` La fermeture de ${names} n’y change rien.`) : ''}`), html: go, note: L('Sailing time only.', 'Temps de navigation seul.'), sources: [] };
+      }
+    } catch { /* another service may answer */ }
+  }
+  // A name against the sanctions lists
+  if ((m = /\b(?:is|are|est ce que|check|verifie[rz]?)\s+(.+?)\s+(?:is |are |est |sont )?(?:sanctioned|under sanctions?|on (?:a|the|any) sanctions? lists?|sous sanctions?|sanctionnee?s?)\b/.exec(q) ?? /^(.+?)\s+(?:est|sont)(?: elle| il)?\s+(?:sous sanctions?|sanctionnee?s?)\b/.exec(q))) {
+    try {
+      const d = await tl.file('sanctions'), l = searchNames(c.S.names ??= readLists(d), m[1]), hit = l.filter((x) => x.score >= 0.97), at = [...new Set(hit.map((x) => ({ US: L('United States', 'États-Unis'), EU: L('European Union', 'Union européenne'), UK: L('United Kingdom', 'Royaume-Uni'), UN: L('United Nations', 'Nations unies') })[x.list]))].join(', ');
+      return { text: hit.length ? L(`That name appears in the lists of: ${at}.`, `Ce nom figure sur les listes : ${at}.`) : L(`“${m[1]}” is not in the four lists as written.`, `« ${m[1]} » ne figure pas tel quel sur les quatre listes.`), html: `<div class="btns"><button class="btn main" data-check="${esc(m[1])}">${L('See the entries', 'Voir les entrées')}</button></div>`, note: L('Names can be shared, and spellings differ. The official lists decide.', 'Des homonymes existent et l’orthographe varie. Seules les listes officielles font foi.'), sources: Object.entries(d.links).map(([k, u]) => src(k, u)) };
+    } catch { return { text: L('The sanctions lists are not answering right now.', 'Les listes de sanctions ne répondent pas pour l’instant.'), sources: [] }; }
+  }
+  // Open tenders
+  if (/\b(tenders?|procurement|call for bids|appels? d offres?|marches publics)\b/.test(q)) {
+    try {
+      const l = tl.openTenders((await tl.file('tenders')).list), w = q.split(/[^a-z0-9]+/).filter((x) => x.length > 3 && !/^(tenders?|open|procurement|call|bids|appels?|offres?|marches|publics|what|which|quels?|there|sont|dans|pour|with|avec|about|right|now)$/.test(x) && !findCountries(x).length), hit = l.filter((t) => (!lands.length || lands.includes(t.code)) && w.every((x) => plain(`${t.title} ${t.about}`).includes(x.slice(0, 7))));
+      return { text: hit.length ? L(`${hit.length} open ${hit.length === 1 ? 'tender' : 'tenders'}${lands.length ? ` in ${sv.nation(lands[0])}` : ''}:`, `${hit.length} appel${hit.length > 1 ? 's' : ''} d’offres ouvert${hit.length > 1 ? 's' : ''}${lands.length ? ` (${sv.nation(lands[0], true)})` : ''} :`) : L('No open tender on that among the ones I read.', 'Aucun appel d’offres ouvert là-dessus parmi ceux que je lis.'), html: `${hit.slice(0, 6).map(tl.tenderRow).join('')}<div class="btns" style="margin-top:8px"><button class="btn" data-tenders="${lands[0] ?? ''}">${L('All tenders', 'Tous les appels d’offres')}</button></div>`, note: L('World Bank, European Union and UNDP only.', 'Banque mondiale, Union européenne et PNUD seulement.'), sources: [] };
+    } catch { /* falls through */ }
+  }
+  // Deaths in armed violence
+  if (/\b(deaths?|killed|casualties|fatalities|deadliest|morts?|tues|victimes)\b/.test(q) && /\b(war|conflict|violence|fighting|month|guerre|conflit|violences|mois|deadliest|meurtriers?)\b/.test(q)) {
+    try {
+      const d = await tl.file('conflicts'), at = new Date(`${d.month}-15`).toLocaleDateString(loc, { month: 'long', year: 'numeric', timeZone: 'UTC' }), one = lands[0];
+      if (one) { const r = tl.tally(d, one), sum = r.reduce((s, x) => s + x[2], 0); return { text: L(`${sv.nation(one)}: ${nf(r.at(-1)[2], 0)} deaths counted in armed violence in ${at}, ${nf(sum, 0)} over ${r.length} months.`, `${sv.nation(one, true)} : ${nf(r.at(-1)[2], 0)} morts comptés dans des violences armées en ${at}, ${nf(sum, 0)} sur ${r.length} mois.`), html: `<div class="btns"><button class="btn" data-country="${one}">${esc(sv.nation(one, fr))}</button></div>`, note: L('Counted from news reports. Real numbers can be higher.', 'Compté d’après la presse. Les chiffres réels peuvent être plus élevés.'), sources: [src('Uppsala Conflict Data Program', 'https://ucdp.uu.se')] }; }
+      const top = Object.entries(d.sums[d.month]).sort((a, b) => b[1][1] - a[1][1]).slice(0, 6);
+      return { text: L(`Where most deaths in armed violence were counted in ${at}:`, `Là où l’on a compté le plus de morts dans des violences armées en ${at} :`), html: `<ul>${top.map(([k, [, n]]) => `<li>${esc(sv.nation(k, fr))}: <b>${nf(n, 0)}</b></li>`).join('')}</ul><div class="btns"><button class="btn" data-view-world="war">${L('See the map', 'Voir la carte')}</button></div>`, note: L('Counted from news reports. Real numbers can be higher.', 'Compté d’après la presse. Les chiffres réels peuvent être plus élevés.'), sources: [src('Uppsala Conflict Data Program', 'https://ucdp.uu.se')] };
+    } catch { /* falls through */ }
   }
   // Ships through a strait
   if (/\b(ships?|vessels?|navires?|bateaux|transits?|passages?|traffic|trafic|tankers?)\b/.test(q)) {
@@ -178,7 +219,7 @@ async function reply(text) {
 export function open() {
   const { S } = c;
   S.chat ??= [];
-  const intro = `<p>Ask about the news, a country, a price, the weather or any place on Earth. En français aussi.</p><div class="chips">${['What’s new?', 'Latest on phosphate', 'Weather in Casablanca', 'Price of oil', '100 EUR to MAD', 'Ships a day in Hormuz', 'Who does Morocco trade with?', 'New tariffs', 'Next elections', 'Where are tensions high?', 'Has Jorf Lasfar changed since last year?'].map((t) => `<button data-hint="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
+  const intro = `<p>Ask about the news, a country, a price, the weather or any place on Earth. En français aussi.</p><div class="chips">${['What’s new?', 'Latest on phosphate', 'Weather in Casablanca', 'Price of oil', '100 EUR to MAD', 'Ships a day in Hormuz', 'How long from Jorf Lasfar to Paradip if Suez is closed?', 'Is Rosneft under sanctions?', 'Tenders in Morocco', 'Who does Morocco trade with?', 'New tariffs', 'Next elections', 'Where are tensions high?', 'Has Jorf Lasfar changed since last year?'].map((t) => `<button data-hint="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
   c.openSheet('Assistant', 'Answers from the sources in Marsad', `<div id="chat" aria-live="polite">${S.chat.length ? S.chat.map(turn).join('') : intro}</div>`, `<form id="follow"><label class="sr" for="fq">Your question</label><input id="fq" maxlength="300" autocomplete="off" placeholder="Ask a follow-up"><button class="btn main">Send</button></form>`);
   c.S.inChat = true;
   scroll();

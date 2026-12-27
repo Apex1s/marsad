@@ -3,6 +3,7 @@ import { esc, safeUrl, shortDate, store } from './ui.js';
 import { KINDS } from '../core/signals.js';
 import { weight, fold } from '../core/stories.js';
 import * as sv from './services.js';
+import * as tl from './tools.js';
 
 let c;
 export const connect = (context) => { c = context; };
@@ -24,9 +25,11 @@ function signLine(s) {
   if (s.law) return `<button class="sign" data-law-on="${s.law}">${text}</button>`;
   return s.url ? `<a class="sign" href="${safeUrl(s.url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : `<p class="sign">${text}</p>`;
 }
+// More or fewer kinds of signs than about a week ago.
+const trend = (x) => (x.was && x.was.n !== x.signs.length ? `<span class="soft trend">${x.signs.length > x.was.n ? '▲' : '▼'} was ${x.was.n} on ${shortDate(x.was.date)}</span>` : '');
 const dots = (n) => `<span class="count" aria-label="${n} signs">${n}<span aria-hidden="true">${'●'.repeat(Math.min(n, 7))}</span></span>`;
 function countryCard(x, open) {
-  return `<details class="card" ${open ? 'open' : ''}><summary><b>${esc(nation(x.code))}</b>${dots(x.signs.length)}</summary>${x.signs.map(signLine).join('')}<button class="btn" data-country="${x.code}">Full profile</button></details>`;
+  return `<details class="card" ${open ? 'open' : ''}><summary><b>${esc(nation(x.code))}${trend(x)}</b>${dots(x.signs.length)}</summary>${x.signs.map(signLine).join('')}<button class="btn" data-country="${x.code}">Full profile</button></details>`;
 }
 const laneCard = (x, open) => `<details class="card" ${open ? 'open' : ''}><summary><b>${esc(x.lane)}</b>${dots(x.signs.length)}</summary>${x.signs.map(signLine).join('')}</details>`;
 export function closeWatch(n = 3) {
@@ -42,7 +45,7 @@ function signsView() {
     ${s.lanes?.length ? `<h3 class="gap">Sea passages</h3>${s.lanes.map((x, i) => laneCard(x, i === 0)).join('')}` : ''}
     <h3 class="gap">Countries</h3>${l.slice(0, more ? 40 : 10).map((x, i) => countryCard(x, i < 2)).join('') || '<p class="soft">No country shows two signs at once.</p>'}
     ${l.length > 10 ? `<button class="btn" data-do="moreSigns">${more ? 'Show fewer' : `Show all ${l.length}`}</button>` : ''}
-    ${crowdHtml()}${healthHtml()}${webHtml()}`;
+    ${crowdHtml()}${healthHtml()}${webHtml()}${tl.cablesHtml()}`;
 }
 function crowdHtml() {
   const l = W().crowd ?? [];
@@ -94,19 +97,22 @@ function aheadView() {
 }
 
 // ---------- Diary ----------
-const diaryRow = (e) => link(e.url, esc(e.text), `${e.topic ? `${esc(e.topic)}. ` : ''}${esc(e.site || 'Source')}`);
+export const diaryRow = (e) => link(e.url, esc(e.text), `${e.topic ? `${esc(e.topic)}. ` : ''}${esc(e.site || 'Source')}`);
 function diaryView() {
+  const day = c.S.diaryDay, today = new Date().toISOString().slice(0, 10);
+  const pick = `<div class="picks"><label for="diaryDay" class="soft small" style="align-self:center">Go to any day since 2010</label><input id="diaryDay" type="date" min="2010-01-01" max="${today}" value="${day ?? ''}">${day ? '<button class="btn" data-do="lastDays">Last days</button>' : ''}</div>`, credit = `<p class="soft small sec">What happened, day by day, written by ${src('Wikipedia', 'https://en.wikipedia.org/wiki/Portal:Current_events')} editors under CC BY-SA 4.0, each with its source.</p>`;
+  if (day) return `${pick}<p class="lead" style="margin:12px 0 4px">${new Date(day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}</p>${tl.dayView(day)}${credit}`;
   const all = W().diary ?? [], f = c.S.diaryCat ?? 'all';
   if (!all.length) return '<p class="empty">The diary could not be loaded. Reload the page in a minute.</p>';
   const cats = [...new Set(all.map((e) => e.cat))], days = [...new Set(all.map((e) => e.date))];
   const n = c.S.moreDiary ? days.length : 3;
-  return `<div class="chips scroll"><button data-diary="all" aria-pressed="${f === 'all'}">All</button>${cats.map((x) => `<button data-diary="${esc(x)}" aria-pressed="${f === x}">${esc(x)}</button>`).join('')}</div>
+  return `${pick}<div class="chips scroll"><button data-diary="all" aria-pressed="${f === 'all'}">All</button>${cats.map((x) => `<button data-diary="${esc(x)}" aria-pressed="${f === x}">${esc(x)}</button>`).join('')}</div>
     ${days.slice(0, n).map((d) => { const l = all.filter((e) => e.date === d && (f === 'all' || e.cat === f)); return l.length ? `<h4 class="day">${new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</h4>${l.map(diaryRow).join('')}` : ''; }).join('') || '<p class="soft gap">Nothing of this kind in the last days.</p>'}
     ${days.length > n ? '<button class="btn" data-do="moreDiary" style="margin-top:12px">Earlier days</button>' : ''}
-    <p class="soft small sec">What happened, day by day, written by ${src('Wikipedia', 'https://en.wikipedia.org/wiki/Portal:Current_events')} editors under CC BY-SA 4.0, each with its source.</p>`;
+    ${credit}`;
 }
 
-const VIEWS = { signs: ['Signs', signsView], law: ['Law', lawView], ahead: ['Ahead', aheadView], diary: ['Diary', diaryView] };
+const VIEWS = { signs: ['Signs', signsView], war: ['Conflict', tl.warView], law: ['Law', lawView], ahead: ['Ahead', aheadView], diary: ['Diary', diaryView] };
 export function worldView() {
   const v = VIEWS[c.S.worldView] ? c.S.worldView : 'signs';
   return `<div class="seg full">${Object.entries(VIEWS).map(([k, [l]]) => `<button data-view-world="${k}" aria-pressed="${v === k}">${l}</button>`).join('')}</div>${VIEWS[v][1]()}`;
@@ -119,7 +125,7 @@ export function profileTop(code) {
   const a = W().advice?.[code], r = W().rates?.find((x) => x.code === code), signs = signsOf(code);
   const bits = [a?.us && `United States: ${LEVEL.us[a.us]} (level ${a.us} of 4)`, a?.caText && `Canada: ${a.caText.charAt(0).toLowerCase()}${a.caText.slice(1)}`].filter(Boolean);
   return `${signs.length ? `<div class="box"><h3>${signs.length} ${signs.length === 1 ? 'sign' : 'signs'} right now</h3>${signs.map(signLine).join('')}</div>` : ''}
-    ${bits.length || r ? `<div>${bits.length ? `<h3>Travel advice</h3><p>${esc(bits.join('. '))}. ${a.url ? src('Read it', safeUrl(a.url)) : ''}</p>` : ''}${r ? `<p style="margin-top:8px"><b>Central bank rate ${r.rate}%</b><span class="soft">, since ${shortDate(r.since)}${r.was != null ? `, before that ${r.was}%` : ''}</span></p>` : ''}</div>` : ''}`;
+    ${bits.length || r ? `<div>${bits.length ? `<h3>Travel advice</h3><p>${esc(bits.join('. '))}. ${a.url ? src('Read it', safeUrl(a.url)) : ''}</p>` : ''}${r ? `<p style="margin-top:8px"><b>Central bank rate ${r.rate}%</b><span class="soft">, since ${shortDate(r.since)}${r.was != null ? `, before that ${r.was}%` : ''}</span></p>` : ''}${tl.profileFacts(code)}</div>` : tl.profileFacts(code)}`;
 }
 const bars = (l, name) => `<div class="bars">${l.map(([k, v]) => `<div style="--p:${Math.min(100, v)}%"><span>${name(k)}</span><b class="num">${v < 1 ? '<1' : Math.round(v)}%</b></div>`).join('')}</div>`;
 const bigMoney = (v) => `$${sv.num(v, 0)}`;
@@ -141,6 +147,7 @@ export function profileMore(code) {
   const laws = (W().rules ?? []).filter((r) => r.where.includes(code) || r.by === code), log = (W().diary ?? []).filter((e) => e.where.includes(code)), soonest = dates().filter((e) => e.where.includes(code) && e.kind !== 'closed');
   return `<details data-trade="${code}"><summary>Trade: what it sells, to whom, and who depends on it</summary><div><p class="soft">Loading</p></div></details>
     <details data-ports="${code}"><summary>Its ports in the last weeks</summary><div><p class="soft">Loading</p></div></details>
+    ${tl.profileParts(code)}
     ${soonest.length ? `<div><h3>Coming up</h3>${soonest.slice(0, 4).map((e) => `<div class="line"><b>${esc(e.title)}</b><span class="soft">${shortDate(e.date)}</span></div>`).join('')}</div>` : ''}
     <div data-holidays="${code}"></div>
     ${log.length ? `<div><h3>Diary of the last days</h3>${log.slice(0, 6).map((e) => link(e.url, esc(e.text), `${shortDate(e.date)}, ${esc(e.site)}`)).join('')}</div>` : ''}
